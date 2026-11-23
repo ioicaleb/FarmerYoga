@@ -10,7 +10,7 @@ namespace FarmerYoga
     {
         private string _sheetID = "";
         private int[][] _offsets = Array.Empty<int[]>();
-        public int[] _clothingDimensions = {16, 32, 8, 8};
+        private int[] _clothingDimensions = {16, 32, 8, 8};
         public string SheetID {get => _sheetID; set => _sheetID = value ?? "";}
         public int[][] Offsets { get => _offsets; set => _offsets = value ?? Array.Empty<int[]>();}
         public int[] ClothingDimensions {get => _clothingDimensions; set => _clothingDimensions = value ?? new int[] {16, 32, 8, 8};}

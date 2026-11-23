@@ -79,8 +79,14 @@ Two custom event commands are available anywhere in an event script:
 
 - **`changeFarmerSprite <suffix>`** — switches the farmer to your custom sheet, hides their equipped
   shirt/pants for the duration, and swaps in your hair/accessory offsets for this suffix.
-- **`changeFarmerSprite base`** — reverts everything: texture, hair/accessory offsets, and the
-  player's real shirt/pants.
+- **`changeFarmerSprite <suffix> <width> <height>`** — uses an HD sheet. See [HD sprites](#hd-sprites).
+- **`changeFarmerSprite <suffix> hide shirt|pants|both|none`** — chooses which clothing to leave
+  undrawn. See [Hiding clothing](#hiding-clothing). Size and `hide` can be combined.
+- **`changeFarmerSprite base`** — reverts everything: texture, hair/accessory offsets, size, and
+  hidden clothing.
+
+The player's gear is never unequipped. Every option lasts only until the next `changeFarmerSprite`
+or the end of the event, so switch between sheets as often as you like.
 
 You don't strictly have to call `changeFarmerSprite base` yourself — it happens automatically the
 moment the event ends (`Game1.eventUp` becomes false) — but calling it explicitly partway through an
@@ -116,10 +122,7 @@ be the same pose as frame *N* in the body sheet).
 - All three are read left-to-right, top-to-bottom, wrapping to a new row automatically based on each
 file's own width — you don't need to pad a sheet out to some fixed size, just make sure it actually
 contains a cell for every pose your event uses.
-- **There's no built-in "nude" flag or coverage rule.** Whatever you paint as the resting skin tone in
-the body sheet's torso/leg regions *is* the default look — there's nothing to toggle, and nothing
-stopping pants/shirts from being as minimal or as full-coverage as you draw them. Free Yoga for Farmers fully
-suppresses the vanilla fallback shirt/pants, so your art is the only thing that ends up on screen.
+- Your body art is what shows wherever no clothing is drawn, so paint it complete underneath.
 - **`NEW TO V1.2` Set custom sheet dimensions** You can now set custom dimensions for your farmer, pants, and shirt sheets. V1.2 adds adjustability to the frame    sizes. You can either edit the `FY_Offsets.json` file directly or use the SMAPI console command setDimensions command. Farmer and pants sheets use the same dimensions. This will default to the vanilla size if not changed.
 
 ```
@@ -130,6 +133,66 @@ suppresses the vanilla fallback shirt/pants, so your art is the only thing that 
   not just your own — if two packs register the same suffix, only one will be used, and the console
   will log a warning telling you which pack won.
 - setDimensions will write to your config file so that sheet will always size to the correct dimensions and revert back for any other sheet.
+
+## HD sprites
+
+**New in 1.3.** Pass your cell size to use a high-resolution sheet:
+
+```
+changeFarmerSprite yoga1 64 132
+```
+
+- **Each pose is one complete image.** The game's body, arms, hair, hat, and accessories aren't drawn
+  during an HD pose, so include hair in your art if you want it visible.
+- **The frame number is the cell number**, read left to right and top to bottom using your sheet's own
+  width. `showFrame 12` draws cell 12.
+- **Size comes from width.** A 64-wide cell is 4x, so it draws at the normal farmer width.
+- **Art is aligned at the feet.** Extra height extends upward, so a 64×132 cell has 4 pixels of headroom
+  above a normal 4x farmer.
+- **Shirt and pants sheets use the same cell size as the body**, with the same poses in the same order.
+- **Don't register these sheets with Scale Up.** Free Yoga for Farmers already scales them, and doing both
+  would scale them twice.
+
+To switch between several HD sheets in one event, call the command again:
+
+```
+changeFarmerSprite sit1 64 132/showFrame 4/pause 800/changeFarmerSprite stretch2 64 132/showFrame 10/pause 800
+```
+
+## Matching the player's clothes
+
+**New in 1.3.** Paint clothing with these reserved colors in your `shirts_<suffix>` and `pants_<suffix>`
+sheets. In game, they're replaced with the colors of whatever the player is wearing.
+
+| Part | Light | Mid | Dark |
+| --- | --- | --- | --- |
+| Shirt | `#FF00FF` | `#CC00CC` | `#990099` |
+| Sleeves | `#00FFFF` | `#00CCCC` | `#009999` |
+| Pants | `#00FF00` | `#00CC00` | `#009900` |
+
+- **Use light, mid, and dark for shading.** They map to the garment's three main colors, sorted by brightness.
+- **Paint sleeves separately from the shirt.** On sleeveless shirts, sleeve markers become the player's skin tone.
+- **Colors carry over, but patterns don't.** Stripes or a logo become their closest main colors.
+- **You can mix markers and normal art.** Pixels that aren't marker colors, like buttons or belts, stay as painted.
+- **Soft edges work,** as long as the color is still the exact marker with partial transparency.
+- **Prismatic clothing** uses its color from when the pose is first shown.
+
+Sheets without marker colors work exactly as they did before 1.3.
+
+## Hiding clothing
+
+**New in 1.3.** Add `hide` to leave clothing undrawn for that sprite:
+
+```
+changeFarmerSprite yoga1 hide shirt
+changeFarmerSprite yoga1 hide pants
+changeFarmerSprite yoga1 64 132 hide both
+```
+
+- Hiding a shirt also hides sleeve markers, and arms on standard-size sprites use the player's skin tone.
+- The player's items stay equipped and return to view when the event ends.
+- The next `changeFarmerSprite` resets this, so repeat `hide` on each sheet that needs it.
+- If your pack includes adult content, follow the Nexus Mods content rules and tag it accordingly.
 
 ## Hair and accessory offsets (`FY_Offsets.json`)
 
