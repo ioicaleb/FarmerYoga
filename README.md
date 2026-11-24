@@ -14,17 +14,75 @@ This document is for anyone building a content pack that uses Free Yoga for Farm
 Your content pack needs two dependencies in its `manifest.json`:
 
 - **Content Patcher** — used to load your PNGs and add your event to the game (`Load`/`EditData`).
-- **FarmerYoga** (unique ID `ioicaleb.farmeryoga`) — used to trigger the sprite swap from your event,
-  and to auto-generate a hair/accessory offset file for your sheet.
+- **FarmerYoga** (unique ID `ioicaleb.farmeryoga`) — used to trigger the sprite swap from your event.
+
+Set `MinimumVersion` so SMAPI tells players to update instead of your event breaking:
 
 ```json
   "Dependencies": [
     { "UniqueID": "Pathoschild.ContentPatcher" },
-    { "UniqueID": "ioicaleb.farmeryoga" }
+    { "UniqueID": "ioicaleb.farmeryoga", "MinimumVersion": "1.3.0" }
   ]
 ```
 
-## File layout
+## Registering sheets (recommended)
+
+**New in 1.3.** Declare each sheet once, then use its ID in any event. Your images can have any file name.
+
+```json
+{
+  "Format": "2.0.0",
+  "Changes": [
+    { "Action": "Load", "Target": "Mods/{{ModId}}/SitBody", "FromFile": "assets/sit_body.png" },
+    { "Action": "Load", "Target": "Mods/{{ModId}}/SitBodyFemale", "FromFile": "assets/sit_body_female.png" },
+    { "Action": "Load", "Target": "Mods/{{ModId}}/SitPants", "FromFile": "assets/sit_pants.png" },
+    { "Action": "Load", "Target": "Mods/{{ModId}}/SitShirt", "FromFile": "assets/sit_shirt.png" },
+    {
+      "Action": "EditData",
+      "Target": "Mods/ioicaleb.farmeryoga/Sheets",
+      "Entries": {
+        "{{ModId}}_Sit": {
+          "Body": "Mods/{{ModId}}/SitBody",
+          "BodyFemale": "Mods/{{ModId}}/SitBodyFemale",
+          "Pants": "Mods/{{ModId}}/SitPants",
+          "Shirt": "Mods/{{ModId}}/SitShirt",
+          "Size": "64x132"
+        }
+      }
+    }
+  ]
+}
+```
+
+```text
+changeFarmerSprite {{ModId}}_Sit/showFrame 4/pause 800/changeFarmerSprite base
+```
+
+| Field | Default | What it does |
+| --- | --- | --- |
+| `Body` | `BodyFemale` | Body art for male farmers |
+| `BodyFemale` | `Body` | Body art for female farmers |
+| `Shirt` | None | Shirt art |
+| `Pants` | None | Pants art |
+| `Size` | `16x32` | Pixel size of one pose |
+| `ShirtSize` | `8x8`, or `Size` for HD | Pixel size of one shirt cell |
+| `Hide` | `none` | `shirt`, `pants`, `both`, or `none` |
+| `Offsets` | None | Hair and accessory offsets by frame, like `{ "4": [1, -2] }` |
+
+Always include `{{ModId}}` in the ID, so your sheet can't collide with another pack. A size or `hide` on
+the command overrides the sheet's value for that swap.
+
+### Before you release
+
+Run `fy_check` in the SMAPI console. It reports missing images, sizes that don't divide evenly, mismatched
+pose counts, and hidden clothing with no art to fall back on.
+
+If a sheet can't load, the farmer returns to normal and stands still until the next valid swap. If a frame
+doesn't exist, the farmer holds the last valid pose. Both log a warning, so they're easy to catch in testing.
+
+## File naming (older packs)
+
+Packs that use this naming keep working, but new packs should register their sheets instead.
 
 A minimal content pack looks like this:
 
@@ -32,7 +90,7 @@ A minimal content pack looks like this:
 YourPack/
 ├── manifest.json
 ├── content.json
-├── FY_Offsets.json← auto-generated the first time your pack loads, then yours to edit
+├── FY_Offsets.json← optional, created with fy_export
 └── <subfolder> (If you want to organize them into subfolders)/
     ├── farmer_<suffix>.png
     ├── farmer_girl_<suffix>.png
@@ -179,6 +237,16 @@ sheets. In game, they're replaced with the colors of whatever the player is wear
 
 Sheets without marker colors work exactly as they did before 1.3.
 
+### Matching skin and hair on HD poses
+
+HD poses replace the game's body and hair, so paint these colors on your **body** sheet to match each
+player's farmer. Hair color adapts, but the hairstyle is whatever you paint.
+
+| Part | Light | Mid | Dark |
+| --- | --- | --- | --- |
+| Skin | `#FFFF00` | `#CCCC00` | `#999900` |
+| Hair | `#FF8000` | `#CC6600` | `#994D00` |
+
 ## Hiding clothing
 
 **New in 1.3.** Add `hide` to leave clothing undrawn for that sprite:
@@ -191,7 +259,9 @@ changeFarmerSprite yoga1 64 132 hide both
 
 - Hiding a shirt also hides sleeve markers, and arms on standard-size sprites use the player's skin tone.
 - The player's items stay equipped and return to view when the event ends.
-- The next `changeFarmerSprite` resets this, so repeat `hide` on each sheet that needs it.
+- The next `changeFarmerSprite` resets this, so repeat `hide` on each sheet that needs it, or set `Hide` on a registered sheet.
+- **Players can turn this off** with the "Allow mods to hide clothing" option. Your shirt and pants art then
+  draws normally, so always paint complete clothing on those sheets, even for poses that hide it.
 - If your pack includes adult content, follow the Nexus Mods content rules and tag it accordingly.
 
 ## Hair and accessory offsets (`FY_Offsets.json`)
@@ -199,29 +269,30 @@ changeFarmerSprite yoga1 64 132 hide both
 Since your custom poses don't match the vanilla animation set, hair and accessories need their own
 per-frame position offsets or they'll draw in the wrong place relative to your custom body.
 
-The first time your content pack loads, Free Yoga for Farmers scans your `farmer_*.png` files and writes a
-`FY_Offsets.json` at your pack's root, pre-filled with `[0, 0]` for every pose it found. From there,
-use the in-game SMAPI console (not an event command) to dial them in:
+Every pose starts at `[0, 0]`. Use the in-game SMAPI console (not an event command) to dial them in:
 
 ```
-setFrameOffset <suffix> <frame-index> <x-offset> <y-offset>
-getFrameOffset <suffix> <frame-index>
+setFrameOffset <sheet> <frame-index> <x-offset> <y-offset>
+getFrameOffset <sheet> <frame-index>
+fy_export <sheet>
+fy_clear <sheet>
 ```
 
 - `frame-index` is the pose index within the 6-per-row body scheme described above (0-based).
 - Offsets are in pixels; positive X is right, positive Y is down.
-- `setFrameOffset` writes back to your pack's `FY_Offsets.json` immediately, so changes persist
-  between sessions — playtest a pose, nudge it, and reload the event to check.
+- Your edits persist between sessions on your machine, and FarmerYoga never writes to a pack's folder.
+- When you're done, `fy_export` writes a file and tells you where it is. Copy it into your pack, or paste
+  its `Offsets` into a registered sheet, then run `fy_clear` to discard your local copy.
 
 ##Known limitations
 Hair, hats, and accessories aren't repositioned by Free Yoga for Farmers beyond the offset system above. They're drawn using the game's normal per-frame offset tables, redirected to your FY_Offsets.json values — but there's currently no equivalent handling if your poses need something more elaborate than a simple X/Y nudge (e.g. hair needing to flip or restyle entirely for certain poses).
-Multiplayer is not currently supported. The custom body texture is a synced field and should be visible to other players, but the shirt/pants suppression and overlay are scoped to your own client's view of your own farmer — other players will likely see your custom body with the default vanilla shirt/pants still showing rather than your custom clothing. Treat any multiplayer use as unsupported until this is revisited.
-No automatic validation that shirt/pants pose counts match the body sheet. If shirts_<suffix> or pants_<suffix> has fewer poses than your body sheet actually uses, the mismatched poses will wrap around to reuse earlier frames rather than erroring — check visually across your full pose range rather than assuming coverage from a couple of test frames.
+In multiplayer, custom poses are only visible to the player in the event. Other players see that farmer normally, and standard-size poses don't draw the game's hair or accessories, so paint them into the body art if your event is meant for multiplayer.
+On older-style sheets, shirt or pants art with fewer poses than the body wraps around to reuse earlier frames. Registered and HD sheets draw nothing for a missing clothing pose instead. Run `fy_check` to catch both.
 
 ##Roadmap
 
 Not yet implemented, but planned for a future update:
 
 Proper hair/hat/accessory handling beyond simple per-frame X/Y offsets.
-Multiplayer support.
+Showing custom poses to other players in multiplayer.
 Support for gender-neutral/non-binary player models (currently, sheets are only split along the game's existing male/farmer_-female/farmer_girl_ convention).

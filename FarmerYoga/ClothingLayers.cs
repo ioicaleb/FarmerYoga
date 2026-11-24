@@ -14,7 +14,7 @@ namespace FarmerYoga
         public static bool ReadingRealClothes { get; private set; }
 
         /// <summary>Gets a recolored pose, or null if this cell has no marker colors.</summary>
-        public static Texture2D? GetRecolored(Texture2D sheet, string asset, Rectangle cell, int frame, HiddenClothing hidden, Farmer who)
+        public static Texture2D? GetRecolored(Texture2D sheet, string asset, Rectangle cell, int frame, HiddenClothing hidden, Farmer who, bool bodyMarkers = false)
         {
             var key = (asset, frame, hidden);
             if (Cells.TryGetValue(key, out Texture2D? cached))
@@ -25,7 +25,7 @@ namespace FarmerYoga
             palette ??= BuildPalette(who);
 
             Texture2D? result = null;
-            if (ClothingMarkers.Apply(pixels, palette, hidden))
+            if (ClothingMarkers.Apply(pixels, palette, hidden, bodyMarkers))
             {
                 result = new Texture2D(Game1.graphics.GraphicsDevice, cell.Width, cell.Height);
                 result.SetData(pixels);
@@ -48,7 +48,8 @@ namespace FarmerYoga
             ReadingRealClothes = true;
             try
             {
-                return new ClothingPalette(GetShirtTones(who), GetSleeveTones(who), GetPantsTones(who));
+                Color hair = Utility.MakeCompletelyOpaque(who.prismaticHair.Value ? Utility.GetPrismaticColor() : who.hairstyleColor.Value);
+                return new ClothingPalette(GetShirtTones(who), GetSleeveTones(who), GetPantsTones(who), GetSkinTones(who), ClothingMarkers.ExtractTones(Array.Empty<Color>(), hair));
             }
             finally
             {

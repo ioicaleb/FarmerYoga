@@ -7,12 +7,15 @@ namespace FarmerYoga
     {
         public const int VanillaWidth = 16;
         public const int VanillaHeight = 32;
+        private const int VanillaColumns = 6;
 
         public int? Width { get; private set; }
         public int? Height { get; private set; }
-        public HiddenClothing Hidden { get; private set; }
 
-        /// <summary>Parses: changeFarmerSprite &lt;suffix&gt; [&lt;width&gt; &lt;height&gt;] [hide shirt|pants|both|none].</summary>
+        /// <summary>The clothing to hide, or null to use the sheet's own setting.</summary>
+        public HiddenClothing? Hidden { get; private set; }
+
+        /// <summary>Parses: changeFarmerSprite &lt;sheet&gt; [&lt;width&gt; &lt;height&gt;] [hide shirt|pants|both|none].</summary>
         public static bool TryParse(string[] args, out SpriteOptions options, out string error)
         {
             options = new SpriteOptions();
@@ -61,20 +64,35 @@ namespace FarmerYoga
             return new Vector2(origin.X * pixelsPerVanillaPixel, origin.Y * pixelsPerVanillaPixel + extraHeight);
         }
 
-        /// <summary>Gets a frame's cell, wrapping past the end of the sheet. Returns null if the sheet is smaller than one cell.</summary>
-        public static Rectangle? GetCell(int sheetWidth, int sheetHeight, int cellWidth, int cellHeight, int frame)
+        /// <summary>Gets a frame's cell. With wrapping off, frames past the sheet return null.</summary>
+        public static Rectangle? GetCell(int sheetWidth, int sheetHeight, int cellWidth, int cellHeight, int frame, bool wrap = true)
         {
             int columns = sheetWidth / cellWidth;
             int rows = sheetHeight / cellHeight;
             if (columns <= 0 || rows <= 0)
                 return null;
+            if (!wrap && (frame < 0 || frame >= columns * rows))
+                return null;
             int index = Math.Abs(frame) % (columns * rows);
             return new Rectangle(index % columns * cellWidth, index / columns * cellHeight, cellWidth, cellHeight);
         }
 
-        private static bool TryParseHidden(string value, out HiddenClothing hidden)
+        /// <summary>Gets where the game reads a standard-size body pose.</summary>
+        public static Rectangle GetStandardCell(int frame) =>
+            new(frame % VanillaColumns * VanillaWidth, frame / VanillaColumns * VanillaHeight, VanillaWidth, VanillaHeight);
+
+        /// <summary>Gets whether a standard-size pose exists on a body sheet.</summary>
+        public static bool IsStandardFrameValid(int sheetWidth, int sheetHeight, int frame)
         {
-            switch (value.ToLowerInvariant())
+            if (frame < 0)
+                return false;
+            Rectangle cell = GetStandardCell(frame);
+            return cell.Right <= sheetWidth && cell.Bottom <= sheetHeight;
+        }
+
+        public static bool TryParseHidden(string value, out HiddenClothing hidden)
+        {
+            switch (value.Trim().ToLowerInvariant())
             {
                 case "shirt": hidden = HiddenClothing.Shirt; return true;
                 case "pants": hidden = HiddenClothing.Pants; return true;

@@ -1,4 +1,6 @@
-﻿using HarmonyLib;
+﻿using System.Text.Json;
+using GenericModConfigMenu;
+using HarmonyLib;
 using StardewModdingAPI;
 using StardewModdingAPI.Events;
 using StardewValley;
@@ -15,31 +17,41 @@ namespace FarmerYoga
         public static string? ActiveCustomSuffix = null;
         public static bool TextureChanged = false;
         private ModConfig Config = new();
+        private PlayerConfig Settings = new();
+        private DevSheetOffsets DevSheets = new();
+        private string SheetsAsset = "";
         private int[]? BaseOffsetsX;
         private int[]? BaseOffsetsY;
         private const string OffsetsFile = "FY_Offsets.json";
+        private const string DevSheetsKey = "registered-offsets";
         private static readonly string[] LegacyOffsetsFiles = { "FY_config/FY_Offsets.json", "Fy_config/FY_Offsets.json" };
         private static readonly int[] DefaultDimensions = { 16, 32, 8, 8 };
 
         public override void Entry(IModHelper helper)
         {
             Instance = this;
+            Settings = helper.ReadConfig<PlayerConfig>();
+            SheetsAsset = $"Mods/{ModManifest.UniqueID}/Sheets";
 
             Helper.Events.GameLoop.DayEnding += GameLoop_DayEnding;
             Helper.Events.GameLoop.GameLaunched += GameLoop_GameLaunched;
             Helper.Events.GameLoop.UpdateTicked += GameLoop_UpdateTicked;
             Helper.Events.Content.AssetRequested += OnAssetRequested;
-            helper.ConsoleCommands.Add("setFrameOffset", "Sets the x and y offset of the farmer sprite at indicated index.\n \nUsage: setFrameOffset <sheet-name> <frame-index> <x-offset> <y-offset>\n<sheet-name> The label of the sprite sheet file (e.g. farmer_<sheet-name> but without the farmer_)" +
+            helper.ConsoleCommands.Add("setFrameOffset", "Sets the x and y offset of the farmer sprite at indicated index.\n \nUsage: setFrameOffset <sheet-name> <frame-index> <x-offset> <y-offset>\n<sheet-name> The sheet's ID or suffix\n" +
                 "<frame-index> The index of the targeted sprite on the farmer's sprite sheet\n<x-offset> The number of pixels to horizontally offset the farmer's hair and clothes (positive right, negative left)\n" +
                 "<y-offset> The number of pixels to vertically offset the farmer's hair and clothes (positive down, negative up)", SetFrameOffset);
-            helper.ConsoleCommands.Add("getFrameOffset", "Gets the x and y offset of the farmer sprite at indicated index.\n \nUsage: getFrameOffset <sheet-name> <frame-index>\n<sheet-name> The label of the sprite sheet file\n" +
+            helper.ConsoleCommands.Add("getFrameOffset", "Gets the x and y offset of the farmer sprite at indicated index.\n \nUsage: getFrameOffset <sheet-name> <frame-index>\n<sheet-name> The sheet's ID or suffix\n" +
                 "<frame-index> The index of the targeted sprite on the farmer's sprite sheet", GetFrameOffset);
             helper.ConsoleCommands.Add("setDimensions", "Sets the width and height of the farmer sprite sheet.\n Usage: setDimensions <sheet-name> <pants cell width> <pants cell height> <shirt cell width> <shirt cell height>\n<sheet-name> The label of the sprite sheet file (e.g. farmer_<sheet-name> but without the farmer_)" +
                 "<width> The width of each frame on the sprite sheet\n<height> The height of each frame on the sprite sheet", SetSheetDimensions);
+            helper.ConsoleCommands.Add("fy_check", "Checks loaded sheets for problems that would affect players.\n\nUsage: fy_check [search]", OnCheck);
+            helper.ConsoleCommands.Add("fy_export", "Writes a sheet's offset edits to a file you can ship with your pack.\n\nUsage: fy_export <sheet-name>", OnExport);
+            helper.ConsoleCommands.Add("fy_clear", "Discards your unsaved offset edits for a sheet.\n\nUsage: fy_clear <sheet-name>", OnClear);
 
             var harmony = new Harmony(this.ModManifest.UniqueID);
             harmony.PatchAll();
 
+            DevSheets = Helper.Data.ReadGlobalData<DevSheetOffsets>(DevSheetsKey) ?? new DevSheetOffsets();
             Config = GetConfig();
         }
 
@@ -54,10 +66,28 @@ namespace FarmerYoga
             BaseOffsetsX = (int[])FarmerRenderer.featureXOffsetPerFrame.Clone();
             BaseOffsetsY = (int[])FarmerRenderer.featureYOffsetPerFrame.Clone();
             Event.RegisterCommand("changeFarmerSprite", ChangeFarmerSprite);
+
+            var menu = Helper.ModRegistry.GetApi<IGenericModConfigMenuApi>("spacechase0.GenericModConfigMenu");
+            if (menu is null)
+                return;
+
+            menu.Register(ModManifest, () => Settings = new PlayerConfig(), () => Helper.WriteConfig(Settings));
+            menu.AddBoolOption(
+                ModManifest,
+                () => Settings.AllowHiddenClothing,
+                value => Settings.AllowHiddenClothing = value,
+                () => "Allow mods to hide clothing",
+                () => "When off, events draw the clothing art from their sprite sheets instead of hiding it.");
         }
 
         private void OnAssetRequested(object? sender, AssetRequestedEventArgs e)
         {
+            if (e.NameWithoutLocale.IsEquivalentTo(SheetsAsset))
+            {
+                e.LoadFrom(() => new Dictionary<string, SheetData>(), AssetLoadPriority.Exclusive);
+                return;
+            }
+
             if (ActiveCustomSuffix is null)
                 return;
 
@@ -78,8 +108,12 @@ namespace FarmerYoga
                 Monitor.Log($"No local texture at '{relativePath}' for suffix '{ActiveCustomSuffix}' — expecting another mod to supply '{e.NameWithoutLocale}'.", LogLevel.Trace);
         }
 
+        private Dictionary<string, SheetData> LoadSheets() =>
+            Helper.GameContent.Load<Dictionary<string, SheetData>>(SheetsAsset);
+
         private void RevertFarmer()
         {
+            FarmerRendererPatch.HoldStandingPose = false;
             if (!TextureChanged)
                 return;
 
@@ -110,27 +144,7 @@ namespace FarmerYoga
             {
                 return DefaultDimensions;
             }
-            SheetDetails? match = null;
-            string? matchedModId = null;
-
-            foreach (var kvp in Config.ModDetails!)
-            {
-                foreach (SheetDetails offsets in kvp.Value)
-                {
-                    if (offsets.SheetID != fileName)
-                        continue;
-
-                    if (match != null)
-                    {
-                        Monitor.Log($"Sheet ID '{fileName}' is defined more than once (in '{matchedModId}' and '{kvp.Key}') — using the first one found. Sheet IDs should be unique across all loaded content packs.", LogLevel.Warn);
-                        continue;
-                    }
-
-                    match = offsets;
-                    matchedModId = kvp.Key;
-                }
-            }
-
+            SheetDetails? match = FindLegacySheet(fileName, out _);
             if (match is null)
                 return DefaultDimensions;
             if (!AreValidDimensions(match.ClothingDimensions))
@@ -146,10 +160,10 @@ namespace FarmerYoga
             return dimensions is { Length: 4 } && dimensions.All(d => d > 0);
         }
 
-        private int[][] GetAllOffsetPairs(string fileName)
+        private SheetDetails? FindLegacySheet(string fileName, out string? owner)
         {
             SheetDetails? match = null;
-            string? matchedModId = null;
+            owner = null;
 
             foreach (var kvp in Config.ModDetails!)
             {
@@ -160,44 +174,48 @@ namespace FarmerYoga
 
                     if (match != null)
                     {
-                        Monitor.Log($"Sheet ID '{fileName}' is defined more than once (in '{matchedModId}' and '{kvp.Key}') — using the first one found. Sheet IDs should be unique across all loaded content packs.", LogLevel.Warn);
+                        Monitor.Log($"Sheet ID '{fileName}' is defined more than once (in '{owner}' and '{kvp.Key}') — using the first one found. Use a registered sheet with {{{{ModId}}}} in its ID to avoid this.", LogLevel.Warn);
                         continue;
                     }
 
                     match = offsets;
-                    matchedModId = kvp.Key;
+                    owner = kvp.Key;
                 }
             }
+            return match;
+        }
 
-            return match?.Offsets ?? Array.Empty<int[]>();
+        private int[][] GetAllOffsetPairs(string fileName) =>
+            FindLegacySheet(fileName, out _)?.Offsets ?? Array.Empty<int[]>();
+
+        /// <summary>Gets a registered sheet's offsets, with this creator's edits on top.</summary>
+        private Dictionary<int, int[]> GetRegisteredOffsets(string id, SheetData data)
+        {
+            var offsets = new Dictionary<int, int[]>(data.Offsets ?? new());
+            if (DevSheets.Sheets.TryGetValue(id, out Dictionary<int, int[]>? edits))
+            {
+                foreach ((int frame, int[] pair) in edits)
+                    offsets[frame] = pair;
+            }
+            return offsets;
         }
 
         private int[] GetOffsetPair(string fileName, int frameIndex)
         {
-            int[] offsetPair = new int[2] { 0, 0 };
+            if (LoadSheets().TryGetValue(fileName, out SheetData? data))
+                return GetRegisteredOffsets(fileName, data).TryGetValue(frameIndex, out int[]? registered) && registered.Length >= 2 ? registered : new[] { 0, 0 };
+
             int[][] offsetPairs = GetAllOffsetPairs(fileName);
-            try
-            {
-                if (offsetPairs.Length <= frameIndex)
-                {
-                    throw new ArgumentOutOfRangeException(nameof(frameIndex), $"Frame index {frameIndex} is not currently added to values. Check input or increase Number of Sprites to Add in config.");
-                }
-                else
-                {
-                    return offsetPairs[frameIndex];
-                }
-            }
-            catch (ArgumentOutOfRangeException e)
-            {
-                Monitor.Log(e.Message);
-            }
-            return offsetPair;
+            if (frameIndex >= 0 && frameIndex < offsetPairs.Length)
+                return offsetPairs[frameIndex];
+
+            Monitor.Log($"Frame index {frameIndex} is not currently added to values.");
+            return new[] { 0, 0 };
         }
 
         /// <summary>Starts from the vanilla tables so every frame the game can request has an offset.</summary>
-        private void ChangeToCustomOffsets(string fileName, string bodyAsset)
+        private void ChangeToCustomOffsets(string bodyAsset, int[][] offsetPairs)
         {
-            int[][] offsetPairs = GetAllOffsetPairs(fileName);
             Texture2D body = Helper.GameContent.Load<Texture2D>(bodyAsset);
             int sheetFrames = (body.Width / 16) * (body.Height / 32);
             int length = Math.Max(Math.Max(BaseOffsetsX!.Length, offsetPairs.Length), sheetFrames);
@@ -218,6 +236,71 @@ namespace FarmerYoga
             FarmerRenderer.featureYOffsetPerFrame = newYOffsets;
         }
 
+        /// <summary>Builds the offsets to use for a sheet. Multiplayer leaves them alone so other farmers aren't affected.</summary>
+        private int[][] GetOffsetsToApply(ResolvedSheet sheet, Texture2D body)
+        {
+            if (Context.IsMultiplayer)
+                return Array.Empty<int[]>();
+            if (!sheet.IsRegistered)
+                return GetAllOffsetPairs(sheet.Id);
+
+            int frames = SheetRules.CountBodyPoses(new ImageSize(body.Width, body.Height), SpriteOptions.VanillaWidth, SpriteOptions.VanillaHeight);
+            int[][] pairs = Enumerable.Range(0, frames).Select(_ => new[] { 0, 0 }).ToArray();
+            foreach ((int frame, int[] pair) in GetRegisteredOffsets(sheet.Id, LoadSheets()[sheet.Id]))
+            {
+                if (frame >= 0 && frame < pairs.Length && pair.Length >= 2)
+                    pairs[frame] = pair;
+            }
+            return pairs;
+        }
+
+        /// <summary>Finds a registered sheet by exact ID, then a sheet using the older file naming.</summary>
+        private bool TryBuildSheet(string name, SpriteOptions options, out ResolvedSheet? sheet, out string error)
+        {
+            bool isFemale = !Game1.player.IsMale;
+            if (LoadSheets().TryGetValue(name, out SheetData? data))
+            {
+                if (!SheetRules.TryResolve(name, data, isFemale, out sheet, out error))
+                    return false;
+            }
+            else
+            {
+                string preferred = $"Characters/Farmer/farmer_{(isFemale ? "girl_" : "")}{name}";
+                string other = $"Characters/Farmer/farmer_{(isFemale ? "" : "girl_")}{name}";
+                string? body = Game1.content.DoesAssetExist<Texture2D>(preferred) ? preferred
+                    : Game1.content.DoesAssetExist<Texture2D>(other) ? other
+                    : null;
+                if (body == null)
+                {
+                    sheet = null;
+                    error = $"no sprite sheet named '{name}' was found";
+                    return false;
+                }
+
+                int[] dimensions = GetClothingDimensions(name);
+                sheet = new ResolvedSheet(name, body, $"Characters/Farmer/shirts_{name}", $"Characters/Farmer/pants_{name}",
+                    SpriteOptions.VanillaWidth, SpriteOptions.VanillaHeight, dimensions[0], dimensions[1], dimensions[2], dimensions[3], HiddenClothing.None, false);
+            }
+
+            if (options.Width is int width && options.Height is int height)
+                sheet = sheet!.WithPoseSize(width, height);
+            if (options.Hidden is HiddenClothing hidden)
+                sheet = sheet! with { Hidden = hidden };
+            if (!Settings.AllowHiddenClothing)
+                sheet = sheet! with { Hidden = HiddenClothing.None };
+
+            error = "";
+            return true;
+        }
+
+        /// <summary>Returns to the normal farmer and holds still, so later commands can't show the wrong art.</summary>
+        private void FailSwap(EventContext context, string error)
+        {
+            RevertFarmer();
+            FarmerRendererPatch.HoldStandingPose = true;
+            context.LogErrorAndSkip(error);
+        }
+
         public void ChangeFarmerSprite(Event @event, string[] args, EventContext context)
         {
             if (!ArgUtility.TryGet(args, 1, out string fileName, out string err))
@@ -235,33 +318,31 @@ namespace FarmerYoga
 
             if (!SpriteOptions.TryParse(args, out SpriteOptions options, out string optionError))
             {
-                context.LogErrorAndSkip(optionError);
+                FailSwap(context, optionError);
+                return;
+            }
+            if (!TryBuildSheet(fileName, options, out ResolvedSheet? resolved, out string sheetError))
+            {
+                FailSwap(context, sheetError);
                 return;
             }
 
-            int[] dimensions = GetClothingDimensions(fileName);
-            int poseWidth = options.Width ?? dimensions[0];
-            int poseHeight = options.Height ?? dimensions[1];
-            bool fullPose = poseWidth != SpriteOptions.VanillaWidth || poseHeight != SpriteOptions.VanillaHeight;
-
-            string customBodyPath = $"Characters/Farmer/farmer_{(Game1.player.IsMale ? "" : "girl_")}{fileName}";
-            string? previousSuffix = ActiveCustomSuffix;
-            ActiveCustomSuffix = fileName;
+            ResolvedSheet sheet = resolved!;
+            bool fullPose = sheet.IsFullPose;
+            bool drawLocally = !fullPose && Context.IsMultiplayer;
 
             // HD sheets stay cached so switching between them mid-event doesn't stutter.
-            if (!fullPose)
-                Helper.GameContent.InvalidateCache(customBodyPath);
-            if (!Game1.content.DoesAssetExist<Texture2D>(customBodyPath))
+            if (!fullPose && !sheet.IsRegistered)
+                Helper.GameContent.InvalidateCache(sheet.Body);
+            if (!Game1.content.DoesAssetExist<Texture2D>(sheet.Body))
             {
-                ActiveCustomSuffix = previousSuffix;
-                context.LogErrorAndSkip($"no sprite sheet found at '{customBodyPath}'");
+                FailSwap(context, $"no sprite sheet found at '{sheet.Body}'");
                 return;
             }
-            Texture2D bodySheet = Helper.GameContent.Load<Texture2D>(customBodyPath);
-            if (bodySheet.Width < poseWidth || bodySheet.Height < poseHeight)
+            Texture2D bodySheet = Helper.GameContent.Load<Texture2D>(sheet.Body);
+            if (bodySheet.Width < sheet.Width || bodySheet.Height < sheet.Height)
             {
-                ActiveCustomSuffix = previousSuffix;
-                context.LogErrorAndSkip($"sheet '{customBodyPath}' is smaller than one {poseWidth}x{poseHeight} pose");
+                FailSwap(context, $"sheet '{sheet.Body}' is smaller than one {sheet.Width}x{sheet.Height} pose");
                 return;
             }
 
@@ -272,26 +353,30 @@ namespace FarmerYoga
                 WasBathing = Game1.player.bathingClothes.Value;
             }
 
+            ActiveCustomSuffix = fileName;
             TextureChanged = true;
+            FarmerRendererPatch.HoldStandingPose = false;
             FarmerRendererPatch.ClearTextureCache();
-            FarmerRendererPatch.SetFrameDimensions(dimensions);
-            FarmerRendererPatch.SetPose(customBodyPath, fullPose, poseWidth, poseHeight, options.Hidden);
+            FarmerRendererPatch.SetFrameDimensions(sheet.ClothingDimensions);
+            FarmerRendererPatch.SetPose(sheet, drawLocally, bodySheet.Width, bodySheet.Height);
 
-            if (fullPose)
+            if (fullPose || drawLocally)
             {
-                // HD poses bypass the game's renderer, so it keeps the farmer's real texture.
+                // These poses are drawn here, so the synced farmer keeps their real texture and clothes.
                 Game1.player.FarmerRenderer.textureName.Set(BaseTexture);
                 Game1.player.bathingClothes.Set(WasBathing);
             }
             else
             {
-                Helper.GameContent.InvalidateCache($"Characters/Farmer/shirts_{fileName}");
-                Helper.GameContent.InvalidateCache($"Characters/Farmer/pants_{fileName}");
-                Game1.player.FarmerRenderer.textureName.Set(customBodyPath);
+                if (sheet.Shirt != null)
+                    Helper.GameContent.InvalidateCache(sheet.Shirt);
+                if (sheet.Pants != null)
+                    Helper.GameContent.InvalidateCache(sheet.Pants);
+                Game1.player.FarmerRenderer.textureName.Set(sheet.Body);
                 Game1.player.bathingClothes.Set(true);
             }
 
-            ChangeToCustomOffsets(fileName, customBodyPath);
+            ChangeToCustomOffsets(sheet.Body, GetOffsetsToApply(sheet, bodySheet));
             Game1.player.FarmerRenderer.MarkSpriteDirty();
 
             @event.CurrentCommand++;
@@ -299,7 +384,7 @@ namespace FarmerYoga
 
         private void GameLoop_UpdateTicked(object? sender, UpdateTickedEventArgs e)
         {
-            if (TextureChanged && (!Context.IsWorldReady || !Game1.eventUp))
+            if ((TextureChanged || FarmerRendererPatch.HoldStandingPose) && (!Context.IsWorldReady || !Game1.eventUp))
             {
                 RevertFarmer();
             }
@@ -307,117 +392,219 @@ namespace FarmerYoga
 
         private void SetFrameOffset(string command, string[] args)
         {
-            try
+            if (args.Length != 4 || !int.TryParse(args[1], out int frameIndex) || !int.TryParse(args[2], out int xOffset) || !int.TryParse(args[3], out int yOffset))
             {
-                if (args.Length == 4)
-                {
-                    if (int.TryParse(args[1], out int frameIndex) && int.TryParse(args[2], out int xOffset) && int.TryParse(args[3], out int yOffset))
-                    {
-                        string fileName = args[0];
-                        foreach (SheetDetails[] modOffset in Config.ModDetails!.Values)
-                        {
-                            foreach (SheetDetails offsets in modOffset)
-                            {
-                                if (offsets.SheetID == fileName)
-                                {
-                                    if (offsets.Offsets is null || frameIndex < 0 || frameIndex >= offsets.Offsets.Length)
-                                    {
-                                        Monitor.Log($"Frame index {frameIndex} doesn't exist for sheet '{fileName}' ({offsets.Offsets?.Length ?? 0} frames available). Make sure the sheet's FY_Offsets.json has been generated.", LogLevel.Error);
-                                        return;
-                                    }
+                Monitor.Log("Usage: setFrameOffset <sheet-name> <frame-index> <x-offset> <y-offset>", LogLevel.Error);
+                return;
+            }
 
-                                    offsets.Offsets[frameIndex][0] = xOffset;
-                                    offsets.Offsets[frameIndex][1] = yOffset;
-                                    Monitor.Log($"Sprite at index {frameIndex} has been set to offset [{xOffset}, {yOffset}].", LogLevel.Info);
-                                    WriteConfig();
-                                    return;
-                                }
-                            }
-                        }
-                        Monitor.Log($"No sheet named '{fileName}' found in any loaded FarmerYoga content pack.", LogLevel.Error);
-                    }
-                    else
-                    {
-                        throw new FormatException($"Arguments 2, 3, and 4 must be integers.");
-                    }
-                }
-                else
-                {
-                    throw new ArgumentOutOfRangeException(nameof(args), $"Arguments require 4 indexes. {args.Length} indexes found.");
-                }
-            }
-            catch (Exception e)
+            string fileName = args[0];
+            if (frameIndex < 0)
             {
-                Monitor.Log(e.Message, LogLevel.Error);
+                Monitor.Log("The frame index can't be negative.", LogLevel.Error);
+                return;
             }
+
+            if (LoadSheets().ContainsKey(fileName))
+            {
+                if (!DevSheets.Sheets.TryGetValue(fileName, out Dictionary<int, int[]>? edits))
+                    DevSheets.Sheets[fileName] = edits = new();
+                edits[frameIndex] = new[] { xOffset, yOffset };
+                Helper.Data.WriteGlobalData(DevSheetsKey, DevSheets);
+                Monitor.Log($"Sprite at index {frameIndex} has been set to offset [{xOffset}, {yOffset}]. Run fy_export {fileName} when you're ready to ship it.", LogLevel.Info);
+                return;
+            }
+
+            SheetDetails? details = FindLegacySheet(fileName, out string? owner);
+            if (details is null)
+            {
+                Monitor.Log($"No sheet named '{fileName}' found in any loaded FarmerYoga content pack.", LogLevel.Error);
+                return;
+            }
+            if (frameIndex >= details.Offsets.Length)
+            {
+                Monitor.Log($"Frame index {frameIndex} doesn't exist for sheet '{fileName}' ({details.Offsets.Length} frames available).", LogLevel.Error);
+                return;
+            }
+
+            details.Offsets[frameIndex] = new[] { xOffset, yOffset };
+            WriteDevOffsets(owner!);
+            Monitor.Log($"Sprite at index {frameIndex} has been set to offset [{xOffset}, {yOffset}]. Run fy_export {fileName} when you're ready to ship it.", LogLevel.Info);
         }
 
         private void SetSheetDimensions(string command, string[] args)
         {
-            try
+            if (args.Length != 5 || !int.TryParse(args[1], out int pantsWidth) || !int.TryParse(args[2], out int pantsHeight) || !int.TryParse(args[3], out int shirtWidth) || !int.TryParse(args[4], out int shirtHeight))
             {
-                if (args.Length == 5)
-                {
-                    if (int.TryParse(args[1], out int pantsWidth) && int.TryParse(args[2], out int pantsHeight) && int.TryParse(args[3], out int shirtWidth) && int.TryParse(args[4], out int shirtHeight))
-                    {
-                        if (!AreValidDimensions(new[] { pantsWidth, pantsHeight, shirtWidth, shirtHeight }))
-                        {
-                            Monitor.Log("All 4 dimensions must be greater than 0.", LogLevel.Error);
-                            return;
-                        }
-                        string fileName = args[0];
-                        foreach (SheetDetails[] detailsList in Config.ModDetails!.Values)
-                        {
-                            foreach (SheetDetails details in detailsList)
-                            {
-                                if (details.SheetID == fileName)
-                                {
-                                    details.ClothingDimensions = new int[] { pantsWidth, pantsHeight, shirtWidth, shirtHeight };
-                                    Monitor.Log($"Sheet '{fileName}' clothing dimensions have been updated.", LogLevel.Info);
-                                    WriteConfig();
-                                    return;
-                                }
-                            }
-                        }
-                        Monitor.Log($"No sheet named '{fileName}' found in any loaded FarmerYoga content pack.", LogLevel.Error);
-                    }
-                    else
-                    {
-                        throw new FormatException($"Arguments 2, 3, 4, and 5 must be integers.");
-                    }
-                }
-                else
-                {
-                    throw new ArgumentOutOfRangeException(nameof(args), $"Arguments require 5 indexes. {args.Length} indexes found.");
-                }
+                Monitor.Log("Usage: setDimensions <sheet-name> <pants cell width> <pants cell height> <shirt cell width> <shirt cell height>", LogLevel.Error);
+                return;
             }
-            catch (Exception e)
+            if (!AreValidDimensions(new[] { pantsWidth, pantsHeight, shirtWidth, shirtHeight }))
             {
-                Monitor.Log(e.Message, LogLevel.Error);
+                Monitor.Log("All 4 dimensions must be greater than 0.", LogLevel.Error);
+                return;
             }
+
+            string fileName = args[0];
+            if (LoadSheets().ContainsKey(fileName))
+            {
+                Monitor.Log($"'{fileName}' is a registered sheet. Set Size and ShirtSize in its entry instead.", LogLevel.Error);
+                return;
+            }
+
+            SheetDetails? details = FindLegacySheet(fileName, out string? owner);
+            if (details is null)
+            {
+                Monitor.Log($"No sheet named '{fileName}' found in any loaded FarmerYoga content pack.", LogLevel.Error);
+                return;
+            }
+
+            details.ClothingDimensions = new[] { pantsWidth, pantsHeight, shirtWidth, shirtHeight };
+            WriteDevOffsets(owner!);
+            Monitor.Log($"Sheet '{fileName}' clothing dimensions have been updated. Run fy_export {fileName} when you're ready to ship it.", LogLevel.Info);
         }
 
         private void GetFrameOffset(string command, string[] args)
         {
             if (args.Length == 2 && int.TryParse(args[1], out int frameIndex))
             {
-                string fileName = args[0];
-                int[] offsetPair = GetOffsetPair(fileName, frameIndex);
-                if (offsetPair != null)
-                {
-                    Monitor.Log($"Current offset for frame {frameIndex}:\nx = {offsetPair[0]}\ny = {offsetPair[1]}", LogLevel.Debug);
-                }
-                else
-                {
-                    Monitor.Log($"No frame at index {frameIndex}.", LogLevel.Warn);
-                }
+                int[] offsetPair = GetOffsetPair(args[0], frameIndex);
+                Monitor.Log($"Current offset for frame {frameIndex}:\nx = {offsetPair[0]}\ny = {offsetPair[1]}", LogLevel.Info);
             }
             else
             {
-                Monitor.Log("Invalid input.", LogLevel.Error);
+                Monitor.Log("Usage: getFrameOffset <sheet-name> <frame-index>", LogLevel.Error);
             }
         }
 
+        private void OnCheck(string command, string[] args)
+        {
+            string search = args.Length > 0 ? string.Join(" ", args) : "";
+            var inputs = new List<SheetCheckInput>();
+
+            foreach ((string id, SheetData data) in LoadSheets())
+            {
+                if (!SheetRules.TryResolve(id, data, false, out ResolvedSheet? sheet, out string error))
+                {
+                    if (search.Length == 0 || id.Contains(search, StringComparison.OrdinalIgnoreCase))
+                        Monitor.Log($"{id}: ERROR, {error}", LogLevel.Error);
+                    continue;
+                }
+                inputs.Add(new SheetCheckInput(id, sheet!, ReadSize(data.Body), ReadSize(data.BodyFemale), ReadSize(data.Shirt), ReadSize(data.Pants)));
+            }
+
+            IEnumerable<string> legacyIds = Config.ModDetails.Values.SelectMany(v => v).Select(s => s.SheetID).Distinct();
+            foreach (string id in legacyIds.Where(id => !inputs.Any(i => i.Id == id)))
+            {
+                int[] d = GetClothingDimensions(id);
+                var sheet = new ResolvedSheet(id, $"Characters/Farmer/farmer_{id}", $"Characters/Farmer/shirts_{id}", $"Characters/Farmer/pants_{id}", SpriteOptions.VanillaWidth, SpriteOptions.VanillaHeight, d[0], d[1], d[2], d[3], HiddenClothing.None, false);
+                inputs.Add(new SheetCheckInput(id, sheet, ReadSize($"Characters/Farmer/farmer_{id}"), ReadSize($"Characters/Farmer/farmer_girl_{id}"), ReadSize(sheet.Shirt), ReadSize(sheet.Pants)));
+            }
+
+            int checkedCount = 0, problems = 0;
+            foreach (SheetCheckInput input in inputs.OrderBy(i => i.Id, StringComparer.OrdinalIgnoreCase))
+            {
+                if (search.Length > 0 && !input.Id.Contains(search, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                checkedCount++;
+                (List<string> errors, List<string> warnings) = SheetRules.Check(input);
+                problems += errors.Count + warnings.Count;
+                foreach (string error in errors)
+                    Monitor.Log($"{input.Id}: ERROR, {error}", LogLevel.Error);
+                foreach (string warning in warnings)
+                    Monitor.Log($"{input.Id}: {warning}", LogLevel.Warn);
+                if (errors.Count == 0 && warnings.Count == 0)
+                    Monitor.Log($"{input.Id}: OK", LogLevel.Info);
+            }
+            Monitor.Log(checkedCount == 0 ? "No sheets found." : $"Checked {checkedCount} sheet(s), found {problems} problem(s).", LogLevel.Info);
+        }
+
+        private ImageSize? ReadSize(string? asset)
+        {
+            if (string.IsNullOrWhiteSpace(asset) || !Game1.content.DoesAssetExist<Texture2D>(asset))
+                return null;
+            Texture2D texture = Helper.GameContent.Load<Texture2D>(asset);
+            return new ImageSize(texture.Width, texture.Height);
+        }
+
+        private void OnExport(string command, string[] args)
+        {
+            if (args.Length != 1)
+            {
+                Monitor.Log("Usage: fy_export <sheet-name>", LogLevel.Error);
+                return;
+            }
+
+            string name = args[0];
+            string folder = Path.Combine(Constants.DataPath, "FarmerYoga", "exports");
+            Directory.CreateDirectory(folder);
+            var json = new JsonSerializerOptions { WriteIndented = true };
+
+            if (LoadSheets().TryGetValue(name, out SheetData? data))
+            {
+                string path = Path.Combine(folder, $"{GetSafeFileName(name)}.json");
+                File.WriteAllText(path, JsonSerializer.Serialize(new { Offsets = GetRegisteredOffsets(name, data) }, json));
+                Monitor.Log($"Exported to {path}\nCopy its Offsets value into this sheet's entry, then run fy_clear {name}.", LogLevel.Info);
+                return;
+            }
+
+            if (FindLegacySheet(name, out string? owner) is null)
+            {
+                Monitor.Log($"No sheet named '{name}' found.", LogLevel.Error);
+                return;
+            }
+
+            string packFolder = Path.Combine(folder, GetSafeFileName(owner!));
+            Directory.CreateDirectory(packFolder);
+            string file = Path.Combine(packFolder, OffsetsFile);
+            File.WriteAllText(file, JsonSerializer.Serialize(new Dictionary<string, SheetDetails[]> { [owner!] = Config.ModDetails[owner!] }, json));
+            Monitor.Log($"Exported to {file}\nCopy it to your pack's root folder, then run fy_clear {name}.", LogLevel.Info);
+        }
+
+        private void OnClear(string command, string[] args)
+        {
+            if (args.Length != 1)
+            {
+                Monitor.Log("Usage: fy_clear <sheet-name>", LogLevel.Error);
+                return;
+            }
+
+            string name = args[0];
+            if (DevSheets.Sheets.Remove(name))
+            {
+                Helper.Data.WriteGlobalData(DevSheetsKey, DevSheets);
+                Monitor.Log($"Discarded offset edits for '{name}'.", LogLevel.Info);
+                return;
+            }
+
+            if (FindLegacySheet(name, out string? owner) is null)
+            {
+                Monitor.Log($"No offset edits found for '{name}'.", LogLevel.Warn);
+                return;
+            }
+
+            Helper.Data.WriteGlobalData<DevOffsets>(GetDevKey(owner!), null);
+            Config = GetConfig();
+            Monitor.Log($"Discarded offset edits for pack '{owner}'.", LogLevel.Info);
+        }
+
+        private static string GetSafeFileName(string name) =>
+            string.Concat(name.Select(c => char.IsLetterOrDigit(c) || c is '.' or '_' or '-' ? c : '_'));
+
+        private static string GetDevKey(string packId) =>
+            "offsets-" + string.Concat(packId.Select(c => char.IsLetterOrDigit(c) ? c : '-'));
+
+        private void WriteDevOffsets(string packId)
+        {
+            Helper.Data.WriteGlobalData(GetDevKey(packId), new DevOffsets
+            {
+                SavedUtc = DateTime.UtcNow,
+                Details = new Dictionary<string, SheetDetails[]> { [packId] = Config.ModDetails[packId] }
+            });
+        }
+
+        /// <summary>Reads each pack's offsets without ever writing to a pack's folder.</summary>
         private ModConfig GetConfig()
         {
             ModConfig newConfig = new ModConfig();
@@ -432,9 +619,15 @@ namespace FarmerYoga
 
                 Dictionary<string, SheetDetails[]>? modDetails;
                 string? offsetsFile = FindOffsetsFile(target);
-                if (offsetsFile != null)
+                DevOffsets? dev = Helper.Data.ReadGlobalData<DevOffsets>(GetDevKey(mod.Manifest.UniqueID));
+                bool useDev = dev != null && (offsetsFile == null || dev.SavedUtc >= File.GetLastWriteTimeUtc(Path.Combine(target.DirectoryPath, offsetsFile)));
+
+                if (useDev)
                 {
-                    // Never replace a creator's existing file, even if it can't be read.
+                    modDetails = dev!.Details;
+                }
+                else if (offsetsFile != null)
+                {
                     try
                     {
                         modDetails = target.ReadJsonFile<Dictionary<string, SheetDetails[]>>(offsetsFile);
@@ -453,22 +646,10 @@ namespace FarmerYoga
                 else
                 {
                     modDetails = BuildDefaultOffsets(target);
-                    if (modDetails.Count > 0)
-                    {
-                        target.WriteJsonFile(OffsetsFile, modDetails);
-                        Monitor.Log($"Generated default FY_Offsets.json for '{mod.Manifest.UniqueID}' with {modDetails.Values.Sum(v => v.Length)} sheet(s).", LogLevel.Info);
-                    }
                 }
 
-                try
-                {
-                    foreach (var kvp in modDetails)
-                        newConfig.ModDetails![kvp.Key] = kvp.Value;
-                }
-                catch (Exception e)
-                {
-                    Monitor.Log(e.Message, LogLevel.Error);
-                }
+                foreach (var kvp in modDetails)
+                    newConfig.ModDetails![kvp.Key] = kvp.Value;
             }
             return newConfig;
         }
@@ -497,7 +678,7 @@ namespace FarmerYoga
                     ? nameWithoutExtension["farmer_girl_".Length..]
                     : nameWithoutExtension["farmer_".Length..];
 
-                    if (!suffixesSeen.Add(suffix))
+                if (!suffixesSeen.Add(suffix))
                     continue;
 
                 int frameCount = GetFrameCount(filePath, GetClothingDimensions(suffix));
@@ -514,44 +695,19 @@ namespace FarmerYoga
             return result;
         }
 
-        private int GetFrameCount(string pngPath, int[] clothingDimensions)
+        /// <summary>Reads the size from the PNG header, so large sheets don't slow down game launch.</summary>
+        private static int GetFrameCount(string pngPath, int[] clothingDimensions)
         {
+            Span<byte> header = stackalloc byte[24];
             using FileStream stream = File.OpenRead(pngPath);
-            using Texture2D probe = Texture2D.FromStream(Game1.graphics.GraphicsDevice, stream);
-            int frameWidth = clothingDimensions[0];
-            int frameHeight = clothingDimensions[1];
-            int rows = Math.Max(1, probe.Height / frameHeight);
-            int columns = Math.Max(1, probe.Width / frameWidth);
+            if (stream.Read(header) < header.Length)
+                return 1;
+
+            int width = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header[16..20]);
+            int height = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(header[20..24]);
+            int rows = Math.Max(1, height / clothingDimensions[1]);
+            int columns = Math.Max(1, width / clothingDimensions[0]);
             return columns * rows;
-        }
-
-        private void WriteConfig()
-        {
-            foreach (IModInfo mod in Helper.ModRegistry.GetAll())
-            {
-                if (!mod.IsContentPack || !mod.Manifest.Dependencies.Any(d => d.UniqueID == "ioicaleb.farmeryoga") || !Helper.ModRegistry.IsLoaded(mod.Manifest.UniqueID))
-                    continue;
-
-                IContentPack? target = (IContentPack?)mod.GetType().GetProperty("ContentPack")!.GetValue(mod);
-                if (target is null)
-                    continue;
-
-                if (!Config.ModDetails!.TryGetValue(mod.Manifest.UniqueID, out SheetDetails[]? details))
-                    continue;
-
-                try
-                {
-                    Dictionary<string, SheetDetails[]> modDetails = new()
-                    {
-                        { mod.Manifest.UniqueID, details }
-                    };
-                    target.WriteJsonFile(OffsetsFile, modDetails);
-                }
-                catch (Exception e)
-                {
-                    Monitor.Log(e.Message, LogLevel.Error);
-                }
-            }
         }
     }
 }

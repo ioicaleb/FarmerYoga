@@ -26,23 +26,30 @@ namespace FarmerYoga
         private static Texture2D? cachedBody;
         private static Texture2D? cachedShirt;
         private static Texture2D? cachedPants;
-        private static string? cachedSuffix;
+        private static string? cachedSheet;
         private static int[] cachedPantsDimensions = new int[] { 16, 32 };
         private static int[] cachedShirtDimensions = new int[] { 8, 8 };
-        private static string bodyAsset = "";
-        private static bool fullPose;
-        private static int poseWidth = SpriteOptions.VanillaWidth;
-        private static int poseHeight = SpriteOptions.VanillaHeight;
+        private static ResolvedSheet? activeSheet;
+        private static bool drawsStandardLocally;
+        private static int bodyWidth;
+        private static int bodyHeight;
+        private static int lastValidFrame;
+        private static readonly HashSet<(string Sheet, int Frame)> WarnedFrames = new();
 
         /// <summary>The clothing hidden by the active sprite swap.</summary>
-        public static HiddenClothing Hidden { get; private set; }
+        public static HiddenClothing Hidden => activeSheet?.Hidden ?? HiddenClothing.None;
+
+        /// <summary>Keeps the normal farmer standing still after a sheet fails to load, instead of showing the wrong poses.</summary>
+        public static bool HoldStandingPose { get; set; }
+
+        private static bool IsFullPose => activeSheet?.IsFullPose == true;
 
         public static void ClearTextureCache()
         {
             cachedBody = null;
             cachedShirt = null;
             cachedPants = null;
-            cachedSuffix = null;
+            cachedSheet = null;
         }
 
         public static void SetFrameDimensions(int[] clothingDimensions)
@@ -52,51 +59,104 @@ namespace FarmerYoga
             cachedShirtDimensions = new int[] { clothingDimensions[2], clothingDimensions[3] };
         }
 
-        public static void SetPose(string body, bool isFullPose, int width, int height, HiddenClothing hidden)
+        public static void SetPose(ResolvedSheet sheet, bool standardLocally, int sheetWidth, int sheetHeight)
         {
-            bodyAsset = body;
-            fullPose = isFullPose;
-            poseWidth = width;
-            poseHeight = height;
-            Hidden = hidden;
+            activeSheet = sheet;
+            drawsStandardLocally = standardLocally;
+            bodyWidth = sheetWidth;
+            bodyHeight = sheetHeight;
+            lastValidFrame = 0;
         }
 
         public static void ResetPose()
         {
-            SetPose("", false, SpriteOptions.VanillaWidth, SpriteOptions.VanillaHeight, HiddenClothing.None);
+            activeSheet = null;
+            drawsStandardLocally = false;
+            lastValidFrame = 0;
+            WarnedFrames.Clear();
         }
 
         private static bool IsActiveFor(Farmer who) =>
-            ModEntry.TextureChanged && ModEntry.ActiveCustomSuffix is not null && who == Game1.player;
+            ModEntry.TextureChanged && activeSheet is not null && who == Game1.player;
 
-        /// <summary>Skips the game's farmer drawing for HD poses, which draw as complete images.</summary>
+        private static bool IsValidFrame(int frame)
+        {
+            ResolvedSheet sheet = activeSheet!;
+            return sheet.IsFullPose
+                ? SpriteOptions.GetCell(bodyWidth, bodyHeight, sheet.Width, sheet.Height, frame, wrap: false) != null
+                : SpriteOptions.IsStandardFrameValid(bodyWidth, bodyHeight, frame);
+        }
+
+        /// <summary>Protects players from invalid frames, and skips the game's drawing for poses drawn here.</summary>
         [HarmonyPrefix]
-        public static bool Prefix(Farmer who) => !(fullPose && IsActiveFor(who));
+        public static bool Prefix(ref FarmerSprite.AnimationFrame animationFrame, ref int currentFrame, ref Rectangle sourceRect, int facingDirection, Farmer who)
+        {
+            if (who != Game1.player)
+                return true;
+
+            if (HoldStandingPose)
+            {
+                int standing = facingDirection switch { 0 => 12, 1 => 6, 3 => 6, _ => 0 };
+                currentFrame = standing;
+                sourceRect = SpriteOptions.GetStandardCell(standing);
+                animationFrame = new FarmerSprite.AnimationFrame(standing, 100, secondaryArm: false, flip: facingDirection == 3);
+                return true;
+            }
+
+            if (!IsActiveFor(who))
+                return true;
+
+            if (IsValidFrame(currentFrame))
+            {
+                lastValidFrame = currentFrame;
+            }
+            else
+            {
+                if (WarnedFrames.Add((activeSheet!.Id, currentFrame)))
+                    ModEntry.Instance!.Monitor.Log($"Sheet '{activeSheet.Id}' has no frame {currentFrame}. Holding frame {lastValidFrame}. Run fy_check for details.", LogLevel.Warn);
+                currentFrame = lastValidFrame;
+                if (!IsFullPose)
+                    sourceRect = SpriteOptions.GetStandardCell(lastValidFrame);
+            }
+
+            return !(IsFullPose || drawsStandardLocally);
+        }
 
         [HarmonyPostfix]
         public static void Postfix(SpriteBatch b, FarmerSprite.AnimationFrame animationFrame, int currentFrame, Rectangle sourceRect, Vector2 position, Vector2 origin, float layerDepth, int facingDirection, Color overrideColor, float rotation, float scale, Farmer who)
         {
-            if (!IsActiveFor(who))
+            if (HoldStandingPose || !IsActiveFor(who))
                 return;
 
-            string suffix = ModEntry.ActiveCustomSuffix!;
-            if (cachedSuffix != suffix)
+            ResolvedSheet sheet = activeSheet!;
+            if (cachedSheet != sheet.Id)
             {
                 ClearTextureCache();
-                cachedSuffix = suffix;
-                cachedShirt = TryLoad($"Characters/Farmer/shirts_{suffix}");
-                cachedPants = TryLoad($"Characters/Farmer/pants_{suffix}");
-                if (fullPose)
-                    cachedBody = TryLoad(bodyAsset);
+                cachedSheet = sheet.Id;
+                cachedShirt = TryLoad(sheet.Shirt);
+                cachedPants = TryLoad(sheet.Pants);
+                if (sheet.IsFullPose || drawsStandardLocally)
+                    cachedBody = TryLoad(sheet.Body);
             }
 
-            if (fullPose)
-                DrawFullPose(b, animationFrame, currentFrame, position, origin, layerDepth, overrideColor, rotation, scale, who, suffix);
-            else
-                DrawStandardClothing(b, animationFrame, currentFrame, position, origin, layerDepth, facingDirection, overrideColor, rotation, scale, who, suffix);
+            if (sheet.IsFullPose)
+            {
+                DrawFullPose(b, animationFrame, currentFrame, position, origin, layerDepth, overrideColor, rotation, scale, who, sheet);
+                return;
+            }
+
+            if (drawsStandardLocally && cachedBody != null)
+            {
+                // Multiplayer draws the body here, so other players never receive this pack's texture name.
+                Vector2 anchor = new Vector2(MathF.Floor(position.X), MathF.Floor(position.Y)) + origin
+                    + new Vector2(animationFrame.xOffset * 4, animationFrame.positionOffset * 4);
+                SpriteEffects bodyEffects = animationFrame.flip ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
+                b.Draw(cachedBody, anchor, sourceRect, overrideColor, rotation, origin, scale * Game1.pixelZoom, bodyEffects, FarmerRenderer.GetLayerDepth(layerDepth, FarmerRenderer.FarmerSpriteLayers.Base));
+            }
+            DrawStandardClothing(b, animationFrame, currentFrame, position, origin, layerDepth, facingDirection, overrideColor, rotation, scale, who, sheet);
         }
 
-        private static void DrawFullPose(SpriteBatch b, FarmerSprite.AnimationFrame animationFrame, int frame, Vector2 position, Vector2 origin, float layerDepth, Color overrideColor, float rotation, float scale, Farmer who, string suffix)
+        private static void DrawFullPose(SpriteBatch b, FarmerSprite.AnimationFrame animationFrame, int frame, Vector2 position, Vector2 origin, float layerDepth, Color overrideColor, float rotation, float scale, Farmer who, ResolvedSheet sheet)
         {
             if (cachedBody is null)
                 return;
@@ -104,42 +164,52 @@ namespace FarmerYoga
             // Matches where the game anchors the farmer, so moves and rotation behave the same.
             Vector2 anchor = new Vector2(MathF.Floor(position.X), MathF.Floor(position.Y)) + origin
                 + new Vector2(animationFrame.xOffset * 4, animationFrame.positionOffset * 4);
-            Vector2 poseOrigin = SpriteOptions.GetFullPoseOrigin(origin, poseWidth, poseHeight);
-            float drawScale = scale * Game1.pixelZoom * SpriteOptions.VanillaWidth / poseWidth;
+            Vector2 poseOrigin = SpriteOptions.GetFullPoseOrigin(origin, sheet.Width, sheet.Height);
+            float drawScale = scale * Game1.pixelZoom * SpriteOptions.VanillaWidth / sheet.Width;
             SpriteEffects effects = animationFrame.flip ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
 
-            Rectangle? bodyCell = SpriteOptions.GetCell(cachedBody.Width, cachedBody.Height, poseWidth, poseHeight, frame);
-            if (bodyCell is null)
+            if (SpriteOptions.GetCell(cachedBody.Width, cachedBody.Height, sheet.Width, sheet.Height, frame, wrap: false) is not { } bodyCell)
                 return;
-            b.Draw(cachedBody, anchor, bodyCell, overrideColor, rotation, poseOrigin, drawScale, effects, FarmerRenderer.GetLayerDepth(layerDepth, FarmerRenderer.FarmerSpriteLayers.Base));
 
-            if (cachedPants != null && SpriteOptions.GetCell(cachedPants.Width, cachedPants.Height, poseWidth, poseHeight, frame) is { } pantsCell)
-                DrawClothing(b, cachedPants, $"pants_{suffix}", pantsCell, frame, HiddenClothing.Pants, anchor, poseOrigin, drawScale, effects, FarmerRenderer.GetLayerDepth(layerDepth, FarmerRenderer.FarmerSpriteLayers.Pants), overrideColor, overrideColor, rotation, who);
+            float bodyDepth = FarmerRenderer.GetLayerDepth(layerDepth, FarmerRenderer.FarmerSpriteLayers.Base);
+            Texture2D? recoloredBody = ClothingLayers.GetRecolored(cachedBody, sheet.Body, bodyCell, frame, HiddenClothing.None, who, bodyMarkers: true);
+            if (recoloredBody != null)
+                b.Draw(recoloredBody, anchor, recoloredBody.Bounds, overrideColor, rotation, poseOrigin, drawScale, effects, bodyDepth);
+            else
+                b.Draw(cachedBody, anchor, bodyCell, overrideColor, rotation, poseOrigin, drawScale, effects, bodyDepth);
 
-            if (cachedShirt != null && SpriteOptions.GetCell(cachedShirt.Width, cachedShirt.Height, poseWidth, poseHeight, frame) is { } shirtCell)
-                DrawClothing(b, cachedShirt, $"shirts_{suffix}", shirtCell, frame, HiddenClothing.Shirt, anchor, poseOrigin, drawScale, effects, FarmerRenderer.GetLayerDepth(layerDepth, FarmerRenderer.FarmerSpriteLayers.Shirt), overrideColor, overrideColor, rotation, who);
+            if (cachedPants != null && SpriteOptions.GetCell(cachedPants.Width, cachedPants.Height, sheet.Width, sheet.Height, frame, wrap: false) is { } pantsCell)
+                DrawClothing(b, cachedPants, sheet.Pants!, pantsCell, frame, HiddenClothing.Pants, anchor, poseOrigin, drawScale, effects, FarmerRenderer.GetLayerDepth(layerDepth, FarmerRenderer.FarmerSpriteLayers.Pants), overrideColor, overrideColor, rotation, who);
+
+            if (cachedShirt != null && SpriteOptions.GetCell(cachedShirt.Width, cachedShirt.Height, sheet.ShirtWidth, sheet.ShirtHeight, frame, wrap: false) is { } shirtCell)
+            {
+                float shirtScale = drawScale * sheet.Width / sheet.ShirtWidth;
+                Vector2 shirtOrigin = poseOrigin * sheet.ShirtWidth / sheet.Width;
+                DrawClothing(b, cachedShirt, sheet.Shirt!, shirtCell, frame, HiddenClothing.Shirt, anchor, shirtOrigin, shirtScale, effects, FarmerRenderer.GetLayerDepth(layerDepth, FarmerRenderer.FarmerSpriteLayers.Shirt), overrideColor, overrideColor, rotation, who);
+            }
         }
 
-        private static void DrawStandardClothing(SpriteBatch b, FarmerSprite.AnimationFrame animationFrame, int currentFrame, Vector2 position, Vector2 origin, float layerDepth, int facingDirection, Color overrideColor, float rotation, float scale, Farmer who, string suffix)
+        private static void DrawStandardClothing(SpriteBatch b, FarmerSprite.AnimationFrame animationFrame, int currentFrame, Vector2 position, Vector2 origin, float layerDepth, int facingDirection, Color overrideColor, float rotation, float scale, Farmer who, ResolvedSheet sheet)
         {
             SpriteEffects effects = (facingDirection == 3 || animationFrame.flip)
                 ? SpriteEffects.FlipHorizontally
                 : SpriteEffects.None;
             float renderScale = scale * Game1.pixelZoom;
+            bool wrap = !sheet.IsRegistered;
 
-            if (cachedPants != null && SpriteOptions.GetCell(cachedPants.Width, cachedPants.Height, cachedPantsDimensions[0], cachedPantsDimensions[1], currentFrame) is { } pantsCell)
+            if (cachedPants != null && SpriteOptions.GetCell(cachedPants.Width, cachedPants.Height, cachedPantsDimensions[0], cachedPantsDimensions[1], currentFrame, wrap) is { } pantsCell)
             {
                 Vector2 pantsOrigin = new(origin.X, origin.Y - 8f);
                 Color pantsColor = overrideColor == Color.White ? who.pantsColor.Value : overrideColor;
-                DrawClothing(b, cachedPants, $"pants_{suffix}", pantsCell, currentFrame, HiddenClothing.Pants, position, pantsOrigin, renderScale, effects, layerDepth + 0.0001f, pantsColor, overrideColor, rotation, who);
+                DrawClothing(b, cachedPants, sheet.Pants!, pantsCell, currentFrame, HiddenClothing.Pants, position, pantsOrigin, renderScale, effects, layerDepth + 0.0001f, pantsColor, overrideColor, rotation, who);
             }
 
-            if (cachedShirt != null && SpriteOptions.GetCell(cachedShirt.Width, cachedShirt.Height, cachedShirtDimensions[0], cachedShirtDimensions[1], currentFrame) is { } shirtCell)
+            if (cachedShirt != null && SpriteOptions.GetCell(cachedShirt.Width, cachedShirt.Height, cachedShirtDimensions[0], cachedShirtDimensions[1], currentFrame, wrap) is { } shirtCell)
             {
                 float shirtFactor = 8f / cachedShirtDimensions[0];
                 Vector2 shirtOrigin = new Vector2(origin.X - 4f, origin.Y - 24f) / shirtFactor;
                 Color shirtColor = overrideColor == Color.White ? who.GetShirtColor() : overrideColor;
-                DrawClothing(b, cachedShirt, $"shirts_{suffix}", shirtCell, currentFrame, HiddenClothing.Shirt, position, shirtOrigin, renderScale * shirtFactor, effects, layerDepth + 0.0002f, shirtColor, overrideColor, rotation, who);
+                DrawClothing(b, cachedShirt, sheet.Shirt!, shirtCell, currentFrame, HiddenClothing.Shirt, position, shirtOrigin, renderScale * shirtFactor, effects, layerDepth + 0.0002f, shirtColor, overrideColor, rotation, who);
             }
         }
 
@@ -153,8 +223,10 @@ namespace FarmerYoga
                 b.Draw(sheet, position, cell, plainColor, rotation, origin, drawScale, effects, depth);
         }
 
-        private static Texture2D? TryLoad(string assetName)
+        private static Texture2D? TryLoad(string? assetName)
         {
+            if (string.IsNullOrWhiteSpace(assetName) || !Game1.content.DoesAssetExist<Texture2D>(assetName))
+                return null;
             try { return ModEntry.Instance!.Helper.GameContent.Load<Texture2D>(assetName); }
             catch { return null; }
         }

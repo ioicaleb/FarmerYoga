@@ -12,12 +12,14 @@ namespace FarmerYoga
     }
 
     /// <summary>The player's clothing colors. Each array is ordered light, mid, dark.</summary>
-    public sealed record ClothingPalette(Color[] Shirt, Color[] Sleeve, Color[] Pants);
+    public sealed record ClothingPalette(Color[] Shirt, Color[] Sleeve, Color[] Pants, Color[] Skin, Color[] Hair);
 
     /// <summary>Replaces reserved marker colors in clothing art with the player's real clothing colors.</summary>
     public static class ClothingMarkers
     {
         private const int Tolerance = 2;
+        private const int SkinGroup = 3;
+        private const int HairGroup = 4;
 
         private static readonly (Color Marker, int Group, int Shade)[] Markers =
         {
@@ -29,20 +31,35 @@ namespace FarmerYoga
             (new Color(0, 153, 153), 1, 2),
             (new Color(0, 255, 0), 2, 0),
             (new Color(0, 204, 0), 2, 1),
-            (new Color(0, 153, 0), 2, 2)
+            (new Color(0, 153, 0), 2, 2),
+            (new Color(255, 255, 0), SkinGroup, 0),
+            (new Color(204, 204, 0), SkinGroup, 1),
+            (new Color(153, 153, 0), SkinGroup, 2),
+            (new Color(255, 128, 0), HairGroup, 0),
+            (new Color(204, 102, 0), HairGroup, 1),
+            (new Color(153, 77, 0), HairGroup, 2)
         };
 
-        /// <summary>Recolors marker pixels in place. Returns whether the art contained any markers.</summary>
-        public static bool Apply(Color[] pixels, ClothingPalette palette, HiddenClothing hidden)
+        /// <summary>
+        /// Recolors marker pixels in place. Returns whether the art contained any markers.
+        /// Body art uses only skin and hair markers, and clothing art uses only clothing markers.
+        /// </summary>
+        public static bool Apply(Color[] pixels, ClothingPalette palette, HiddenClothing hidden, bool bodyMarkers = false)
         {
             bool found = false;
             for (int i = 0; i < pixels.Length; i++)
             {
                 Color pixel = pixels[i];
-                if (pixel.A == 0 || !TryFindMarker(pixel, out int group, out int shade))
+                if (pixel.A == 0 || !TryFindMarker(pixel, out int group, out int shade) || group >= SkinGroup != bodyMarkers)
                     continue;
 
                 found = true;
+                if (bodyMarkers)
+                {
+                    pixels[i] = Premultiply((group == SkinGroup ? palette.Skin : palette.Hair)[shade], pixel.A);
+                    continue;
+                }
+
                 bool isHidden = group == 2 ? hidden.HasFlag(HiddenClothing.Pants) : hidden.HasFlag(HiddenClothing.Shirt);
                 if (isHidden)
                 {
