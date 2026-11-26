@@ -12,10 +12,6 @@ namespace FarmerYoga
     internal class ModEntry : Mod
     {
         public static ModEntry? Instance { get; private set; }
-        private string BaseTexture = string.Empty;
-        private bool WasBathing;
-        public static string? ActiveCustomSuffix = null;
-        public static bool TextureChanged = false;
         private ModConfig Config = new();
         private PlayerConfig Settings = new();
         private DevSheetOffsets DevSheets = new();
@@ -78,6 +74,20 @@ namespace FarmerYoga
                 value => Settings.AllowHiddenClothing = value,
                 () => "Allow mods to hide clothing",
                 () => "When off, events draw the clothing art from their sprite sheets instead of hiding it.");
+            menu.AddTextOption(
+                ModManifest,
+                () => Settings.PoseBody,
+                value => Settings.PoseBody = value,
+                () => "Body for custom poses",
+                () => "Which body art events use for your farmer. Packs without that body use your farmer's usual one.",
+                Enum.GetNames<BodyChoice>(),
+                value => value switch
+                {
+                    nameof(BodyChoice.Masculine) => "Masculine",
+                    nameof(BodyChoice.Feminine) => "Feminine",
+                    nameof(BodyChoice.Neutral) => "Neutral, when provided",
+                    _ => "Match my farmer"
+                });
         }
 
         private void OnAssetRequested(object? sender, AssetRequestedEventArgs e)
@@ -88,15 +98,15 @@ namespace FarmerYoga
                 return;
             }
 
-            if (ActiveCustomSuffix is null)
+            if (ScreenState.Current.ActiveSheetName is not { } active)
                 return;
 
-            if (e.NameWithoutLocale.IsEquivalentTo($"Characters/Farmer/farmer_{ActiveCustomSuffix}"))
-                TryLoadFromModFile(e, $"assets/farmer_{ActiveCustomSuffix}.png");
-            else if (e.NameWithoutLocale.IsEquivalentTo($"Characters/Farmer/shirts_{ActiveCustomSuffix}"))
-                TryLoadFromModFile(e, $"assets/shirts_{ActiveCustomSuffix}.png");
-            else if (e.NameWithoutLocale.IsEquivalentTo($"Characters/Farmer/pants_{ActiveCustomSuffix}"))
-                TryLoadFromModFile(e, $"assets/pants_{ActiveCustomSuffix}.png");
+            if (e.NameWithoutLocale.IsEquivalentTo($"Characters/Farmer/farmer_{active}"))
+                TryLoadFromModFile(e, $"assets/farmer_{active}.png");
+            else if (e.NameWithoutLocale.IsEquivalentTo($"Characters/Farmer/shirts_{active}"))
+                TryLoadFromModFile(e, $"assets/shirts_{active}.png");
+            else if (e.NameWithoutLocale.IsEquivalentTo($"Characters/Farmer/pants_{active}"))
+                TryLoadFromModFile(e, $"assets/pants_{active}.png");
         }
 
         private void TryLoadFromModFile(AssetRequestedEventArgs e, string relativePath)
@@ -105,7 +115,7 @@ namespace FarmerYoga
             if (File.Exists(fullPath))
                 e.LoadFromModFile<Texture2D>(relativePath, AssetLoadPriority.Medium);
             else
-                Monitor.Log($"No local texture at '{relativePath}' for suffix '{ActiveCustomSuffix}' — expecting another mod to supply '{e.NameWithoutLocale}'.", LogLevel.Trace);
+                Monitor.Log($"No local texture at '{relativePath}' for sheet '{ScreenState.Current.ActiveSheetName}' — expecting another mod to supply '{e.NameWithoutLocale}'.", LogLevel.Trace);
         }
 
         private Dictionary<string, SheetData> LoadSheets() =>
@@ -113,12 +123,15 @@ namespace FarmerYoga
 
         private void RevertFarmer()
         {
-            FarmerRendererPatch.HoldStandingPose = false;
-            if (!TextureChanged)
+            ScreenState s = ScreenState.Current;
+            Farmer? target = s.Target;
+            s.HoldStandingPose = false;
+            s.Target = null;
+            if (!s.TextureChanged)
                 return;
 
-            ActiveCustomSuffix = null;
-            TextureChanged = false;
+            s.ActiveSheetName = null;
+            s.TextureChanged = false;
             FarmerRendererPatch.ClearTextureCache();
             FarmerRendererPatch.ResetPose();
             ClothingLayers.Clear();
@@ -127,15 +140,15 @@ namespace FarmerYoga
             FarmerRenderer.featureYOffsetPerFrame = BaseOffsetsY;
 
             // Returning to the title mid-event leaves no farmer to restore, and nothing was saved.
-            if (!Context.IsWorldReady)
+            if (!Context.IsWorldReady || target is null)
                 return;
 
-            Helper.GameContent.InvalidateCache(BaseTexture);
-            Game1.player.FarmerRenderer.textureName.Set(BaseTexture);
-            Game1.player.bathingClothes.Set(WasBathing);
-            if (!Game1.eventUp)
-                Game1.player.canOnlyWalk = WasBathing;
-            Game1.player.FarmerRenderer.MarkSpriteDirty();
+            Helper.GameContent.InvalidateCache(s.BaseTexture);
+            target.FarmerRenderer.textureName.Set(s.BaseTexture);
+            target.bathingClothes.Set(s.WasBathing);
+            if (!Game1.eventUp && target == Game1.player)
+                target.canOnlyWalk = s.WasBathing;
+            target.FarmerRenderer.MarkSpriteDirty();
         }
 
         private int[] GetClothingDimensions(string fileName)
@@ -254,22 +267,23 @@ namespace FarmerYoga
             return pairs;
         }
 
+        private BodyChoice GetBodyChoice() =>
+            Enum.TryParse(Settings.PoseBody, ignoreCase: true, out BodyChoice choice) ? choice : BodyChoice.Auto;
+
         /// <summary>Finds a registered sheet by exact ID, then a sheet using the older file naming.</summary>
-        private bool TryBuildSheet(string name, SpriteOptions options, out ResolvedSheet? sheet, out string error)
+        private bool TryBuildSheet(string name, SpriteOptions options, Farmer target, out ResolvedSheet? sheet, out string error)
         {
-            bool isFemale = !Game1.player.IsMale;
+            bool isFemale = !target.IsMale;
             if (LoadSheets().TryGetValue(name, out SheetData? data))
             {
-                if (!SheetRules.TryResolve(name, data, isFemale, out sheet, out error))
+                if (!SheetRules.TryResolve(name, data, isFemale, out sheet, out error, GetBodyChoice()))
                     return false;
             }
             else
             {
-                string preferred = $"Characters/Farmer/farmer_{(isFemale ? "girl_" : "")}{name}";
-                string other = $"Characters/Farmer/farmer_{(isFemale ? "" : "girl_")}{name}";
-                string? body = Game1.content.DoesAssetExist<Texture2D>(preferred) ? preferred
-                    : Game1.content.DoesAssetExist<Texture2D>(other) ? other
-                    : null;
+                string? Existing(string prefix) =>
+                    Game1.content.DoesAssetExist<Texture2D>($"Characters/Farmer/{prefix}{name}") ? $"Characters/Farmer/{prefix}{name}" : null;
+                string? body = SheetRules.PickBody(GetBodyChoice(), isFemale, Existing("farmer_"), Existing("farmer_girl_"), Existing("farmer_neutral_"));
                 if (body == null)
                 {
                     sheet = null;
@@ -294,10 +308,11 @@ namespace FarmerYoga
         }
 
         /// <summary>Returns to the normal farmer and holds still, so later commands can't show the wrong art.</summary>
-        private void FailSwap(EventContext context, string error)
+        private void FailSwap(Event @event, EventContext context, string error)
         {
             RevertFarmer();
-            FarmerRendererPatch.HoldStandingPose = true;
+            ScreenState.Current.Target = @event.farmer;
+            ScreenState.Current.HoldStandingPose = true;
             context.LogErrorAndSkip(error);
         }
 
@@ -318,12 +333,16 @@ namespace FarmerYoga
 
             if (!SpriteOptions.TryParse(args, out SpriteOptions options, out string optionError))
             {
-                FailSwap(context, optionError);
+                FailSwap(@event, context, optionError);
                 return;
             }
-            if (!TryBuildSheet(fileName, options, out ResolvedSheet? resolved, out string sheetError))
+            Farmer target = @event.farmer;
+            ScreenState state = ScreenState.Current;
+            if (state.TextureChanged && !state.IsTarget(target))
+                RevertFarmer();
+            if (!TryBuildSheet(fileName, options, target, out ResolvedSheet? resolved, out string sheetError))
             {
-                FailSwap(context, sheetError);
+                FailSwap(@event, context, sheetError);
                 return;
             }
 
@@ -336,26 +355,27 @@ namespace FarmerYoga
                 Helper.GameContent.InvalidateCache(sheet.Body);
             if (!Game1.content.DoesAssetExist<Texture2D>(sheet.Body))
             {
-                FailSwap(context, $"no sprite sheet found at '{sheet.Body}'");
+                FailSwap(@event, context, $"no sprite sheet found at '{sheet.Body}'");
                 return;
             }
             Texture2D bodySheet = Helper.GameContent.Load<Texture2D>(sheet.Body);
             if (bodySheet.Width < sheet.Width || bodySheet.Height < sheet.Height)
             {
-                FailSwap(context, $"sheet '{sheet.Body}' is smaller than one {sheet.Width}x{sheet.Height} pose");
+                FailSwap(@event, context, $"sheet '{sheet.Body}' is smaller than one {sheet.Width}x{sheet.Height} pose");
                 return;
             }
 
             // Only the first swap sees the farmer's real state. Later swaps must not overwrite it.
-            if (!TextureChanged)
+            if (!state.TextureChanged)
             {
-                BaseTexture = Game1.player.FarmerRenderer.textureName.Value;
-                WasBathing = Game1.player.bathingClothes.Value;
+                state.BaseTexture = target.FarmerRenderer.textureName.Value;
+                state.WasBathing = target.bathingClothes.Value;
             }
 
-            ActiveCustomSuffix = fileName;
-            TextureChanged = true;
-            FarmerRendererPatch.HoldStandingPose = false;
+            state.Target = target;
+            state.ActiveSheetName = fileName;
+            state.TextureChanged = true;
+            state.HoldStandingPose = false;
             FarmerRendererPatch.ClearTextureCache();
             FarmerRendererPatch.SetFrameDimensions(sheet.ClothingDimensions);
             FarmerRendererPatch.SetPose(sheet, drawLocally, bodySheet.Width, bodySheet.Height);
@@ -363,8 +383,8 @@ namespace FarmerYoga
             if (fullPose || drawLocally)
             {
                 // These poses are drawn here, so the synced farmer keeps their real texture and clothes.
-                Game1.player.FarmerRenderer.textureName.Set(BaseTexture);
-                Game1.player.bathingClothes.Set(WasBathing);
+                target.FarmerRenderer.textureName.Set(state.BaseTexture);
+                target.bathingClothes.Set(state.WasBathing);
             }
             else
             {
@@ -372,19 +392,20 @@ namespace FarmerYoga
                     Helper.GameContent.InvalidateCache(sheet.Shirt);
                 if (sheet.Pants != null)
                     Helper.GameContent.InvalidateCache(sheet.Pants);
-                Game1.player.FarmerRenderer.textureName.Set(sheet.Body);
-                Game1.player.bathingClothes.Set(true);
+                target.FarmerRenderer.textureName.Set(sheet.Body);
+                target.bathingClothes.Set(true);
             }
 
             ChangeToCustomOffsets(sheet.Body, GetOffsetsToApply(sheet, bodySheet));
-            Game1.player.FarmerRenderer.MarkSpriteDirty();
+            target.FarmerRenderer.MarkSpriteDirty();
 
             @event.CurrentCommand++;
         }
 
         private void GameLoop_UpdateTicked(object? sender, UpdateTickedEventArgs e)
         {
-            if ((TextureChanged || FarmerRendererPatch.HoldStandingPose) && (!Context.IsWorldReady || !Game1.eventUp))
+            ScreenState s = ScreenState.Current;
+            if ((s.TextureChanged || s.HoldStandingPose) && (!Context.IsWorldReady || !Game1.eventUp))
             {
                 RevertFarmer();
             }
@@ -490,7 +511,7 @@ namespace FarmerYoga
                         Monitor.Log($"{id}: ERROR, {error}", LogLevel.Error);
                     continue;
                 }
-                inputs.Add(new SheetCheckInput(id, sheet!, ReadSize(data.Body), ReadSize(data.BodyFemale), ReadSize(data.Shirt), ReadSize(data.Pants)));
+                inputs.Add(new SheetCheckInput(id, sheet!, ReadSize(data.Body), ReadSize(data.BodyFemale), ReadSize(data.Shirt), ReadSize(data.Pants)) { Neutral = ReadSize(data.BodyNeutral) });
             }
 
             IEnumerable<string> legacyIds = Config.ModDetails.Values.SelectMany(v => v).Select(s => s.SheetID).Distinct();
@@ -498,7 +519,7 @@ namespace FarmerYoga
             {
                 int[] d = GetClothingDimensions(id);
                 var sheet = new ResolvedSheet(id, $"Characters/Farmer/farmer_{id}", $"Characters/Farmer/shirts_{id}", $"Characters/Farmer/pants_{id}", SpriteOptions.VanillaWidth, SpriteOptions.VanillaHeight, d[0], d[1], d[2], d[3], HiddenClothing.None, false);
-                inputs.Add(new SheetCheckInput(id, sheet, ReadSize($"Characters/Farmer/farmer_{id}"), ReadSize($"Characters/Farmer/farmer_girl_{id}"), ReadSize(sheet.Shirt), ReadSize(sheet.Pants)));
+                inputs.Add(new SheetCheckInput(id, sheet, ReadSize($"Characters/Farmer/farmer_{id}"), ReadSize($"Characters/Farmer/farmer_girl_{id}"), ReadSize(sheet.Shirt), ReadSize(sheet.Pants)) { Neutral = ReadSize($"Characters/Farmer/farmer_neutral_{id}") });
             }
 
             int checkedCount = 0, problems = 0;
@@ -674,9 +695,8 @@ namespace FarmerYoga
             foreach (string filePath in Directory.GetFiles(pack.DirectoryPath, "farmer_*.png", SearchOption.AllDirectories))
             {
                 string nameWithoutExtension = Path.GetFileNameWithoutExtension(filePath);
-                string suffix = nameWithoutExtension.StartsWith("farmer_girl_")
-                    ? nameWithoutExtension["farmer_girl_".Length..]
-                    : nameWithoutExtension["farmer_".Length..];
+                string prefix = new[] { "farmer_girl_", "farmer_neutral_", "farmer_" }.First(nameWithoutExtension.StartsWith);
+                string suffix = nameWithoutExtension[prefix.Length..];
 
                 if (!suffixesSeen.Add(suffix))
                     continue;

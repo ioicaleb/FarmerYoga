@@ -7,40 +7,39 @@ namespace FarmerYoga
     /// <summary>Builds and caches recolored clothing poses for the current event.</summary>
     public static class ClothingLayers
     {
-        private static readonly Dictionary<(string Asset, int Frame, HiddenClothing Hidden), Texture2D?> Cells = new();
-        private static ClothingPalette? palette;
-
         /// <summary>While true, clothing patches report the player's real gear.</summary>
         public static bool ReadingRealClothes { get; private set; }
 
         /// <summary>Gets a recolored pose, or null if this cell has no marker colors.</summary>
         public static Texture2D? GetRecolored(Texture2D sheet, string asset, Rectangle cell, int frame, HiddenClothing hidden, Farmer who, bool bodyMarkers = false)
         {
-            var key = (asset, frame, hidden);
-            if (Cells.TryGetValue(key, out Texture2D? cached))
+            ScreenState s = ScreenState.Current;
+            var key = (asset, cell, frame, hidden);
+            if (s.RecoloredCells.TryGetValue(key, out Texture2D? cached))
                 return cached;
 
             Color[] pixels = new Color[cell.Width * cell.Height];
             sheet.GetData(0, cell, pixels, 0, pixels.Length);
-            palette ??= BuildPalette(who);
+            s.Palette ??= BuildPalette(who);
 
             Texture2D? result = null;
-            if (ClothingMarkers.Apply(pixels, palette, hidden, bodyMarkers))
+            if (ClothingMarkers.Apply(pixels, s.Palette, hidden, bodyMarkers))
             {
                 result = new Texture2D(Game1.graphics.GraphicsDevice, cell.Width, cell.Height);
                 result.SetData(pixels);
             }
-            Cells[key] = result;
+            s.RecoloredCells[key] = result;
             return result;
         }
 
         /// <summary>Releases cached poses. Call only outside drawing.</summary>
         public static void Clear()
         {
-            foreach (Texture2D? texture in Cells.Values)
+            ScreenState s = ScreenState.Current;
+            foreach (Texture2D? texture in s.RecoloredCells.Values)
                 texture?.Dispose();
-            Cells.Clear();
-            palette = null;
+            s.RecoloredCells.Clear();
+            s.Palette = null;
         }
 
         private static ClothingPalette BuildPalette(Farmer who)

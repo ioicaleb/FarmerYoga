@@ -60,17 +60,28 @@ changeFarmerSprite {{ModId}}_Sit/showFrame 4/pause 800/changeFarmerSprite base
 
 | Field | Default | What it does |
 | --- | --- | --- |
-| `Body` | `BodyFemale` | Body art for male farmers |
-| `BodyFemale` | `Body` | Body art for female farmers |
+| `Body` | Another body | Masculine body art |
+| `BodyFemale` | Another body | Feminine body art |
+| `BodyNeutral` | None | Optional neutral body art. See [Choosing a body](#choosing-a-body) |
 | `Shirt` | None | Shirt art |
 | `Pants` | None | Pants art |
 | `Size` | `16x32` | Pixel size of one pose |
 | `ShirtSize` | `8x8`, or `Size` for HD | Pixel size of one shirt cell |
 | `Hide` | `none` | `shirt`, `pants`, `both`, or `none` |
 | `Offsets` | None | Hair and accessory offsets by frame, like `{ "4": [1, -2] }` |
+| `Hair` | None | Hide hair or turn it per frame, like `{ "4": "hide", "9": "up" }`. See [Hair rules](#hair-rules-for-each-frame) |
 
 Always include `{{ModId}}` in the ID, so your sheet can't collide with another pack. A size or `hide` on
 the command overrides the sheet's value for that swap.
+
+### Choosing a body
+
+**New in 1.3.** Players choose which body your poses use with the "Body for custom poses" option:
+match their farmer, masculine, feminine, or neutral. A body you don't provide falls back to the farmer's
+usual one, then to any body you do provide, so a pack with a single body works for everyone.
+
+You only need to provide the bodies you want to support. `BodyNeutral` is optional. If your pack has
+only one body, set it as `Body` and every farmer will use it.
 
 ### Before you release
 
@@ -94,6 +105,7 @@ YourPack/
 └── <subfolder> (If you want to organize them into subfolders)/
     ├── farmer_<suffix>.png
     ├── farmer_girl_<suffix>.png
+    ├── farmer_neutral_<suffix>.png← optional, see Choosing a body
     ├── shirts_<suffix>.png
     └── pants_<suffix>.png
 ```
@@ -284,15 +296,45 @@ fy_clear <sheet>
 - When you're done, `fy_export` writes a file and tells you where it is. Copy it into your pack, or paste
   its `Offsets` into a registered sheet, then run `fy_clear` to discard your local copy.
 
-##Known limitations
-Hair, hats, and accessories aren't repositioned by Free Yoga for Farmers beyond the offset system above. They're drawn using the game's normal per-frame offset tables, redirected to your FY_Offsets.json values — but there's currently no equivalent handling if your poses need something more elaborate than a simple X/Y nudge (e.g. hair needing to flip or restyle entirely for certain poses).
-In multiplayer, custom poses are only visible to the player in the event. Other players see that farmer normally, and standard-size poses don't draw the game's hair or accessories, so paint them into the body art if your event is meant for multiplayer.
-On older-style sheets, shirt or pants art with fewer poses than the body wraps around to reuse earlier frames. Registered and HD sheets draw nothing for a missing clothing pose instead. Run `fy_check` to catch both.
+## Hair rules for each frame
 
-##Roadmap
+**New in 1.3.** Offsets nudge hair into place, but some poses need more. Add `Hair` to a registered sheet
+to change how the game draws hair and accessories on specific frames:
 
-Not yet implemented, but planned for a future update:
+```json
+"Hair": { "4": "hide", "9": "up", "10": "left" }
+```
 
-Proper hair/hat/accessory handling beyond simple per-frame X/Y offsets.
-Showing custom poses to other players in multiplayer.
-Support for gender-neutral/non-binary player models (currently, sheets are only split along the game's existing male/farmer_-female/farmer_girl_ convention).
+| Value | What it does |
+| --- | --- |
+| `hide` | Doesn't draw the farmer's hair or accessories. Paint them into your body art if you want them |
+| `up`, `down`, `left`, `right` | Draws the hair as if the farmer faced that way, like the back of the head for a pose facing away |
+
+- Rules apply to standard-size poses in single player. HD poses never draw the game's hair, and
+  multiplayer poses don't either (see [Multiplayer](#multiplayer)).
+- Hats aren't drawn during standard-size poses, so a hat can never sit on the wrong head.
+- `fy_check` warns about rules for frames your body sheet doesn't have.
+
+## Multiplayer
+
+- **Each screen is separate.** In split-screen co-op, one player's event only changes their own farmer.
+- **Other players see the normal farmer.** Stardew doesn't send event animations to other players, so they
+  see the farmer standing or walking, not the poses. Custom art is never sent to them, so they don't need
+  your pack.
+- **Shared events show the poses.** When an event plays for several players at once, each player with your
+  pack installed sees the custom poses on that event's farmer.
+- **Paint hair and accessories into standard-size poses for multiplayer.** In multiplayer, FarmerYoga draws
+  these poses itself, so the game's hair, accessories, and offsets aren't used.
+
+## Known limitations
+
+- On older-style sheets, shirt or pants art with fewer poses than the body wraps around to reuse earlier
+  frames. Registered and HD sheets draw nothing for a missing clothing pose instead. Run `fy_check` to
+  catch both.
+- When a player picks a body that differs from their farmer's, the game's blinking eyelids can sit one pixel
+  off on standard-size side poses.
+
+## Roadmap
+
+- Showing poses to other players during an event that only one player is watching. This needs changes to how
+  Stardew shares events, so it isn't planned unless the game adds support.

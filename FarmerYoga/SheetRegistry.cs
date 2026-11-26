@@ -5,11 +5,14 @@ namespace FarmerYoga
     /// <summary>A sprite sheet declared by a content pack in Mods/ioicaleb.farmeryoga/Sheets.</summary>
     public sealed class SheetData
     {
-        /// <summary>The body asset. Also used for female farmers if BodyFemale is missing.</summary>
+        /// <summary>The masculine body asset. Also used for other farmers if their body is missing.</summary>
         public string? Body { get; set; }
 
-        /// <summary>The female body asset. Also used for male farmers if Body is missing.</summary>
+        /// <summary>The feminine body asset. Also used for other farmers if their body is missing.</summary>
         public string? BodyFemale { get; set; }
+
+        /// <summary>An optional neutral body asset, used when the player chooses it.</summary>
+        public string? BodyNeutral { get; set; }
 
         public string? Shirt { get; set; }
         public string? Pants { get; set; }
@@ -25,11 +28,29 @@ namespace FarmerYoga
 
         /// <summary>Hair and accessory offsets by frame, for standard-size sheets.</summary>
         public Dictionary<int, int[]>? Offsets { get; set; }
+
+        /// <summary>How hair and accessories draw on each frame: hide, up, down, left, or right.</summary>
+        public Dictionary<int, string>? Hair { get; set; }
     }
+
+    /// <summary>Which body a player wants custom poses to use.</summary>
+    public enum BodyChoice
+    {
+        Auto,
+        Masculine,
+        Feminine,
+        Neutral
+    }
+
+    /// <summary>A frame's hair rule: hidden, or drawn as if facing a direction (0 up, 1 right, 2 down, 3 left).</summary>
+    public readonly record struct HairRule(bool Hide, int Facing);
 
     /// <summary>A sheet ready to draw for the current farmer.</summary>
     public sealed record ResolvedSheet(string Id, string Body, string? Shirt, string? Pants, int Width, int Height, int PantsWidth, int PantsHeight, int ShirtWidth, int ShirtHeight, HiddenClothing Hidden, bool IsRegistered)
     {
+        /// <summary>Per-frame hair rules. Only standard-size poses drawn by the game use them.</summary>
+        public IReadOnlyDictionary<int, HairRule>? Hair { get; init; }
+
         public bool IsFullPose => Width != SpriteOptions.VanillaWidth || Height != SpriteOptions.VanillaHeight;
         public int[] ClothingDimensions => new[] { PantsWidth, PantsHeight, ShirtWidth, ShirtHeight };
 
@@ -53,7 +74,10 @@ namespace FarmerYoga
     public readonly record struct ImageSize(int Width, int Height);
 
     /// <summary>What fy_check found for one sheet.</summary>
-    public sealed record SheetCheckInput(string Id, ResolvedSheet Sheet, ImageSize? Male, ImageSize? Female, ImageSize? Shirt, ImageSize? Pants);
+    public sealed record SheetCheckInput(string Id, ResolvedSheet Sheet, ImageSize? Male, ImageSize? Female, ImageSize? Shirt, ImageSize? Pants)
+    {
+        public ImageSize? Neutral { get; init; }
+    }
 
     public static class SheetRules
     {
@@ -70,16 +94,47 @@ namespace FarmerYoga
                 && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out height) && height > 0;
         }
 
-        /// <summary>Builds a sheet for this farmer, using the other body if theirs isn't provided.</summary>
-        public static bool TryResolve(string id, SheetData data, bool isFemale, out ResolvedSheet? sheet, out string error)
+        /// <summary>Picks the body for a farmer. A missing body falls back to the farmer's own, then any body provided.</summary>
+        public static string? PickBody(BodyChoice choice, bool isFemale, string? male, string? female, string? neutral)
+        {
+            (male, female, neutral) = (Blank(male), Blank(female), Blank(neutral));
+            string? own = isFemale ? female ?? male : male ?? female;
+            string? picked = choice switch
+            {
+                BodyChoice.Masculine => male,
+                BodyChoice.Feminine => female,
+                BodyChoice.Neutral => neutral,
+                _ => null
+            };
+            return picked ?? own ?? neutral;
+        }
+
+        private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+
+        public static bool TryParseHairRule(string? value, out HairRule rule)
+        {
+            rule = value?.Trim().ToLowerInvariant() switch
+            {
+                "hide" => new HairRule(true, 2),
+                "up" => new HairRule(false, 0),
+                "right" => new HairRule(false, 1),
+                "down" => new HairRule(false, 2),
+                "left" => new HairRule(false, 3),
+                _ => new HairRule(false, -1)
+            };
+            return rule.Hide || rule.Facing >= 0;
+        }
+
+        /// <summary>Builds a sheet for this farmer, using another body if theirs isn't provided.</summary>
+        public static bool TryResolve(string id, SheetData data, bool isFemale, out ResolvedSheet? sheet, out string error, BodyChoice choice = BodyChoice.Auto)
         {
             sheet = null;
             error = "";
 
-            string? body = isFemale ? data.BodyFemale ?? data.Body : data.Body ?? data.BodyFemale;
-            if (string.IsNullOrWhiteSpace(body))
+            string? body = PickBody(choice, isFemale, data.Body, data.BodyFemale, data.BodyNeutral);
+            if (body == null)
             {
-                error = $"sheet '{id}' needs a Body or BodyFemale";
+                error = $"sheet '{id}' needs a Body, BodyFemale, or BodyNeutral";
                 return false;
             }
             if (!TryParseSize(data.Size, SpriteOptions.VanillaWidth, SpriteOptions.VanillaHeight, out int width, out int height))
@@ -102,7 +157,22 @@ namespace FarmerYoga
                 return false;
             }
 
-            sheet = new ResolvedSheet(id, body, data.Shirt, data.Pants, width, height, width, height, shirtWidth, shirtHeight, hidden, true);
+            Dictionary<int, HairRule>? hair = null;
+            if (data.Hair != null)
+            {
+                hair = new();
+                foreach ((int frame, string value) in data.Hair)
+                {
+                    if (!TryParseHairRule(value, out HairRule rule))
+                    {
+                        error = $"sheet '{id}' has an invalid Hair value '{value}' for frame {frame}. Use hide, up, down, left, or right";
+                        return false;
+                    }
+                    hair[frame] = rule;
+                }
+            }
+
+            sheet = new ResolvedSheet(id, body, data.Shirt, data.Pants, width, height, width, height, shirtWidth, shirtHeight, hidden, true) { Hair = hair };
             return true;
         }
 
@@ -120,16 +190,19 @@ namespace FarmerYoga
             var warnings = new List<string>();
             ResolvedSheet sheet = input.Sheet;
 
-            if (input.Male == null && input.Female == null)
+            if (input.Male == null && input.Female == null && input.Neutral == null)
             {
                 errors.Add("no body image was found");
                 return (errors, warnings);
             }
             if (input.Male == null || input.Female == null)
-                warnings.Add($"only a {(input.Male == null ? "female" : "male")} body exists, so all farmers will use it");
+            {
+                string fallback = input.Male != null ? "male" : input.Female != null ? "female" : "neutral";
+                warnings.Add($"there's no {(input.Male == null ? "male" : "female")} body, so those farmers will use the {fallback} body");
+            }
 
             int? poses = null;
-            foreach ((string label, ImageSize? image) in new[] { ("male body", input.Male), ("female body", input.Female) })
+            foreach ((string label, ImageSize? image) in new[] { ("male body", input.Male), ("female body", input.Female), ("neutral body", input.Neutral) })
             {
                 if (image is not { } size)
                     continue;
@@ -143,12 +216,20 @@ namespace FarmerYoga
 
                 int count = CountBodyPoses(size, sheet.Width, sheet.Height);
                 if (poses != null && poses != count)
-                    errors.Add($"male and female bodies have different pose counts ({poses} and {count})");
+                    errors.Add($"the bodies have different pose counts ({poses} and {count})");
                 poses = poses == null ? count : Math.Min(poses.Value, count);
             }
 
             CheckClothing("shirt", input.Shirt, sheet.Shirt, sheet.ShirtWidth, sheet.ShirtHeight, poses, HiddenClothing.Shirt, sheet, errors, warnings);
             CheckClothing("pants", input.Pants, sheet.Pants, sheet.PantsWidth, sheet.PantsHeight, poses, HiddenClothing.Pants, sheet, errors, warnings);
+
+            if (sheet.Hair is { Count: > 0 } hair)
+            {
+                if (sheet.IsFullPose)
+                    warnings.Add("Hair rules have no effect on HD poses, because the game's hair isn't drawn on them");
+                else if (poses is int count && hair.Keys.Where(f => f < 0 || f >= count).ToList() is { Count: > 0 } extra)
+                    warnings.Add($"Hair has rules for frames the body doesn't have ({string.Join(", ", extra.OrderBy(f => f))})");
+            }
             return (errors, warnings);
         }
 

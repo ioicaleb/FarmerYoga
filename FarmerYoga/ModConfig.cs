@@ -5,6 +5,9 @@ namespace FarmerYoga
     {
         /// <summary>Whether content packs can hide the farmer's clothing during events.</summary>
         public bool AllowHiddenClothing { get; set; } = true;
+
+        /// <summary>Which body custom poses use: Auto, Masculine, Feminine, or Neutral.</summary>
+        public string PoseBody { get; set; } = nameof(BodyChoice.Auto);
     }
 
     public sealed class ModConfig
