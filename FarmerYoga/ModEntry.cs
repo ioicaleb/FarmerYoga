@@ -515,8 +515,13 @@ namespace FarmerYoga
             }
 
             IEnumerable<string> legacyIds = Config.ModDetails.Values.SelectMany(v => v).Select(s => s.SheetID).Distinct();
+            HashSet<string> registeredBodies = LoadSheets().Values.SelectMany(d => new[] { d.Body, d.BodyFemale, d.BodyNeutral }).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (string id in legacyIds.Where(id => !inputs.Any(i => i.Id == id)))
             {
+                // A registered sheet's body image can look like an older sheet that's missing its clothing.
+                if (registeredBodies.Contains($"Characters/Farmer/farmer_{id}") && ReadSize($"Characters/Farmer/shirts_{id}") == null && ReadSize($"Characters/Farmer/pants_{id}") == null)
+                    continue;
+
                 int[] d = GetClothingDimensions(id);
                 var sheet = new ResolvedSheet(id, $"Characters/Farmer/farmer_{id}", $"Characters/Farmer/shirts_{id}", $"Characters/Farmer/pants_{id}", SpriteOptions.VanillaWidth, SpriteOptions.VanillaHeight, d[0], d[1], d[2], d[3], HiddenClothing.None, false);
                 inputs.Add(new SheetCheckInput(id, sheet, ReadSize($"Characters/Farmer/farmer_{id}"), ReadSize($"Characters/Farmer/farmer_girl_{id}"), ReadSize(sheet.Shirt), ReadSize(sheet.Pants)) { Neutral = ReadSize($"Characters/Farmer/farmer_neutral_{id}") });

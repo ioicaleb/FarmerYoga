@@ -7,6 +7,7 @@
 - **Clothing shades come from one color.** Marker art uses shades of the main color of the player's shirt or
   pants, so a second color no longer shows up as a stripe in the shading.
 - **`fy_check` no longer warns about HD sheets sized in the event command.** It notes that it can't check their poses.
+- **`fy_check` no longer reports a registered sheet's body image as a second sheet with missing clothing.**
 
 ## 1.3.0
 
