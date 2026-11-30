@@ -184,21 +184,31 @@ namespace FarmerYoga
         }
 
         /// <summary>Returns the problems in a sheet. Errors affect players, and warnings are worth reviewing.</summary>
-        public static (List<string> Errors, List<string> Warnings) Check(SheetCheckInput input)
+        public static (List<string> Errors, List<string> Warnings, List<string> Notes) Check(SheetCheckInput input)
         {
             var errors = new List<string>();
             var warnings = new List<string>();
+            var notes = new List<string>();
             ResolvedSheet sheet = input.Sheet;
 
             if (input.Male == null && input.Female == null && input.Neutral == null)
             {
                 errors.Add("no body image was found");
-                return (errors, warnings);
+                return (errors, warnings, notes);
             }
             if (input.Male == null || input.Female == null)
             {
                 string fallback = input.Male != null ? "male" : input.Female != null ? "female" : "neutral";
                 warnings.Add($"there's no {(input.Male == null ? "male" : "female")} body, so those farmers will use the {fallback} body");
+            }
+
+            // Older HD sheets only give their size in the event command, so their poses can't be counted here.
+            if (!sheet.IsRegistered && new[] { input.Male, input.Female, input.Neutral }.Any(i => i is { } s && (s.Width % sheet.Width != 0 || s.Height % sheet.Height != 0)))
+            {
+                notes.Add($"the body doesn't divide into {sheet.Width}x{sheet.Height} poses, so poses weren't checked. That's fine for an HD sheet sized in the event command. Register it to check them");
+                CheckClothing("shirt", input.Shirt, sheet.Shirt, sheet.ShirtWidth, sheet.ShirtHeight, null, HiddenClothing.Shirt, sheet, errors, warnings);
+                CheckClothing("pants", input.Pants, sheet.Pants, sheet.PantsWidth, sheet.PantsHeight, null, HiddenClothing.Pants, sheet, errors, warnings);
+                return (errors, warnings, notes);
             }
 
             int? poses = null;
@@ -230,7 +240,7 @@ namespace FarmerYoga
                 else if (poses is int count && hair.Keys.Where(f => f < 0 || f >= count).ToList() is { Count: > 0 } extra)
                     warnings.Add($"Hair has rules for frames the body doesn't have ({string.Join(", ", extra.OrderBy(f => f))})");
             }
-            return (errors, warnings);
+            return (errors, warnings, notes);
         }
 
         private static void CheckClothing(string label, ImageSize? image, string? asset, int width, int height, int? poses, HiddenClothing layer, ResolvedSheet sheet, List<string> errors, List<string> warnings)

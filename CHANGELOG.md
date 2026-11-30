@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.1
+
+- **Hidden clothing is fully hidden.** Details painted in normal colors, like buttons and belts, no longer stay
+  behind when a pack hides a shirt or pants.
+- **Clothing shades come from one color.** Marker art uses shades of the main color of the player's shirt or
+  pants, so a second color no longer shows up as a stripe in the shading.
+- **`fy_check` no longer warns about HD sheets sized in the event command.** It notes that it can't check their poses.
+
 ## 1.3.0
 
 ### For players

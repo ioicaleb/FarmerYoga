@@ -198,7 +198,7 @@ namespace FarmerYoga
         /// <summary>Draws marker art in the player's colors, or plain art with its original tint.</summary>
         private static void DrawClothing(ScreenState s, SpriteBatch b, Texture2D sheet, string asset, Rectangle cell, int frame, HiddenClothing layer, Vector2 position, Vector2 origin, float drawScale, SpriteEffects effects, float depth, Color plainColor, Color markerColor, float rotation, Farmer who)
         {
-            Texture2D? recolored = ClothingLayers.GetRecolored(sheet, asset, cell, frame, s.Hidden, who);
+            Texture2D? recolored = ClothingLayers.GetRecolored(sheet, asset, cell, frame, s.Hidden, who, layer);
             if (recolored != null)
                 b.Draw(recolored, position, recolored.Bounds, markerColor, rotation, origin, drawScale, effects, depth);
             else if (!s.Hidden.HasFlag(layer))

@@ -43,15 +43,21 @@ namespace FarmerYoga
         /// <summary>
         /// Recolors marker pixels in place. Returns whether the art contained any markers.
         /// Body art uses only skin and hair markers, and clothing art uses only clothing markers.
+        /// Hiding a garment hides its whole sheet, including plain details like buttons, but keeps the other garment's markers.
         /// </summary>
-        public static bool Apply(Color[] pixels, ClothingPalette palette, HiddenClothing hidden, bool bodyMarkers = false)
+        public static bool Apply(Color[] pixels, ClothingPalette palette, HiddenClothing hidden, HiddenClothing layer, bool bodyMarkers = false)
         {
             bool found = false;
+            bool layerHidden = (hidden & layer) != HiddenClothing.None;
             for (int i = 0; i < pixels.Length; i++)
             {
                 Color pixel = pixels[i];
                 if (pixel.A == 0 || !TryFindMarker(pixel, out int group, out int shade) || group >= SkinGroup != bodyMarkers)
+                {
+                    if (layerHidden)
+                        pixels[i] = Color.Transparent;
                     continue;
+                }
 
                 found = true;
                 if (bodyMarkers)
@@ -72,11 +78,22 @@ namespace FarmerYoga
             return found;
         }
 
-        /// <summary>Picks a garment's three most common colors, ordered light to dark.</summary>
+        /// <summary>Picks three shades of a garment's main color, ordered light to dark.</summary>
         public static Color[] ExtractTones(IEnumerable<Color> pixels, Color fallback)
         {
-            List<Color> common = pixels
-                .Where(p => p.A == 255)
+            List<Color> opaque = pixels.Where(p => p.A == 255).ToList();
+
+            // The main color is the hue covering the most pixels, so a second color never lands in the shading.
+            List<Color> main = opaque
+                .GroupBy(p => p.PackedValue)
+                .OrderByDescending(g => opaque.Count(p => IsSameHue(g.First(), p)))
+                .ThenByDescending(g => g.Count())
+                .ThenBy(g => g.Key)
+                .Take(1)
+                .SelectMany(g => opaque.Where(p => IsSameHue(g.First(), p)))
+                .ToList();
+
+            List<Color> common = main
                 .GroupBy(p => p.PackedValue)
                 .OrderByDescending(g => g.Count())
                 .ThenBy(g => g.Key)
@@ -118,6 +135,31 @@ namespace FarmerYoga
 
         private static Color Shade(Color color, float amount) =>
             new((byte)(color.R * amount), (byte)(color.G * amount), (byte)(color.B * amount), color.A);
+
+        private static bool IsSameHue(Color a, Color b)
+        {
+            float? first = GetHue(a), second = GetHue(b);
+            if (first == null || second == null)
+                return first == second;
+            float difference = Math.Abs(first.Value - second.Value);
+            return Math.Min(difference, 360 - difference) < 35;
+        }
+
+        /// <summary>Gets a color's hue in degrees, or null for black, white, and grays.</summary>
+        private static float? GetHue(Color color)
+        {
+            float max = Math.Max(color.R, Math.Max(color.G, color.B));
+            float min = Math.Min(color.R, Math.Min(color.G, color.B));
+            float range = max - min;
+            float sum = max + min;
+            if (range <= 0 || range / (sum <= 255 ? sum : 510 - sum) < 0.15f)
+                return null;
+
+            float hue = max == color.R ? (color.G - color.B) / range
+                : max == color.G ? 2 + (color.B - color.R) / range
+                : 4 + (color.R - color.G) / range;
+            return (hue * 60 + 360) % 360;
+        }
 
         private static float Luminance(Color color) => 0.299f * color.R + 0.587f * color.G + 0.114f * color.B;
     }

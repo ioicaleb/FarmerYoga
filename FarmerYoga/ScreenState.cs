@@ -36,7 +36,7 @@ namespace FarmerYoga
         public int[] PantsDimensions { get; set; } = { 16, 32 };
         public int[] ShirtDimensions { get; set; } = { 8, 8 };
 
-        public Dictionary<(string Asset, Microsoft.Xna.Framework.Rectangle Cell, int Frame, HiddenClothing Hidden), Texture2D?> RecoloredCells { get; } = new();
+        public Dictionary<(string Asset, Microsoft.Xna.Framework.Rectangle Cell, int Frame, HiddenClothing Hidden, HiddenClothing Layer), Texture2D?> RecoloredCells { get; } = new();
         public ClothingPalette? Palette { get; set; }
 
         public bool IsTarget(Farmer who) => Target != null && who == Target;

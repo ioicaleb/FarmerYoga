@@ -529,13 +529,15 @@ namespace FarmerYoga
                     continue;
 
                 checkedCount++;
-                (List<string> errors, List<string> warnings) = SheetRules.Check(input);
+                (List<string> errors, List<string> warnings, List<string> notes) = SheetRules.Check(input);
                 problems += errors.Count + warnings.Count;
                 foreach (string error in errors)
                     Monitor.Log($"{input.Id}: ERROR, {error}", LogLevel.Error);
                 foreach (string warning in warnings)
                     Monitor.Log($"{input.Id}: {warning}", LogLevel.Warn);
-                if (errors.Count == 0 && warnings.Count == 0)
+                foreach (string note in notes)
+                    Monitor.Log($"{input.Id}: Note, {note}.", LogLevel.Info);
+                if (errors.Count == 0 && warnings.Count == 0 && notes.Count == 0)
                     Monitor.Log($"{input.Id}: OK", LogLevel.Info);
             }
             Monitor.Log(checkedCount == 0 ? "No sheets found." : $"Checked {checkedCount} sheet(s), found {problems} problem(s).", LogLevel.Info);

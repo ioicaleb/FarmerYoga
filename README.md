@@ -91,6 +91,9 @@ pose counts, and hidden clothing with no art to fall back on.
 If a sheet can't load, the farmer returns to normal and stands still until the next valid swap. If a frame
 doesn't exist, the farmer holds the last valid pose. Both log a warning, so they're easy to catch in testing.
 
+For an HD sheet that only gives its size in the event command, `fy_check` can't count the poses and says so.
+Register the sheet to have them checked.
+
 ## File naming (older packs)
 
 Packs that use this naming keep working, but new packs should register their sheets instead.
@@ -240,9 +243,9 @@ sheets. In game, they're replaced with the colors of whatever the player is wear
 | Sleeves | `#00FFFF` | `#00CCCC` | `#009999` |
 | Pants | `#00FF00` | `#00CC00` | `#009900` |
 
-- **Use light, mid, and dark for shading.** They map to the garment's three main colors, sorted by brightness.
+- **Use light, mid, and dark for shading.** They map to three shades of the garment's main color, sorted by brightness.
 - **Paint sleeves separately from the shirt.** On sleeveless shirts, sleeve markers become the player's skin tone.
-- **Colors carry over, but patterns don't.** Stripes or a logo become their closest main colors.
+- **Colors carry over, but patterns don't.** Stripes, logos, and second colors are left out.
 - **You can mix markers and normal art.** Pixels that aren't marker colors, like buttons or belts, stay as painted.
 - **Soft edges work,** as long as the color is still the exact marker with partial transparency.
 - **Prismatic clothing** uses its color from when the pose is first shown.
@@ -269,6 +272,10 @@ changeFarmerSprite yoga1 hide pants
 changeFarmerSprite yoga1 64 132 hide both
 ```
 
+- Hiding a garment hides its whole sheet, including details painted in normal colors, like buttons and belts.
+  Markers for the other garment stay.
+- Standard-size sheets with no shirt art still draw the player's sleeves on the arms. Add `hide shirt` if your
+  body art is bare, so the arms use the player's skin tone.
 - Hiding a shirt also hides sleeve markers, and arms on standard-size sprites use the player's skin tone.
 - The player's items stay equipped and return to view when the event ends.
 - The next `changeFarmerSprite` resets this, so repeat `hide` on each sheet that needs it, or set `Hide` on a registered sheet.

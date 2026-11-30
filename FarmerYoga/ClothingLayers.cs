@@ -11,10 +11,10 @@ namespace FarmerYoga
         public static bool ReadingRealClothes { get; private set; }
 
         /// <summary>Gets a recolored pose, or null if this cell has no marker colors.</summary>
-        public static Texture2D? GetRecolored(Texture2D sheet, string asset, Rectangle cell, int frame, HiddenClothing hidden, Farmer who, bool bodyMarkers = false)
+        public static Texture2D? GetRecolored(Texture2D sheet, string asset, Rectangle cell, int frame, HiddenClothing hidden, Farmer who, HiddenClothing layer = HiddenClothing.None, bool bodyMarkers = false)
         {
             ScreenState s = ScreenState.Current;
-            var key = (asset, cell, frame, hidden);
+            var key = (asset, cell, frame, hidden, layer);
             if (s.RecoloredCells.TryGetValue(key, out Texture2D? cached))
                 return cached;
 
@@ -23,7 +23,7 @@ namespace FarmerYoga
             s.Palette ??= BuildPalette(who);
 
             Texture2D? result = null;
-            if (ClothingMarkers.Apply(pixels, s.Palette, hidden, bodyMarkers))
+            if (ClothingMarkers.Apply(pixels, s.Palette, hidden, layer, bodyMarkers))
             {
                 result = new Texture2D(Game1.graphics.GraphicsDevice, cell.Width, cell.Height);
                 result.SetData(pixels);
