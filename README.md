@@ -275,7 +275,8 @@ changeFarmerSprite yoga1 64 132 hide both
 - Hiding a garment hides its whole sheet, including details painted in normal colors, like buttons and belts.
   Markers for the other garment stay.
 - Standard-size sheets with no shirt art still draw the player's sleeves on the arms. Add `hide shirt` if your
-  body art is bare, so the arms use the player's skin tone.
+  body art is bare, so the arms use the player's skin tone. `fy_check` warns about a registered sheet that hides
+  a shirt with no shirt art, because players who turn off hidden clothing will see the body art and sleeves.
 - Hiding a shirt also hides sleeve markers, and arms on standard-size sprites use the player's skin tone.
 - The player's items stay equipped and return to view when the event ends.
 - The next `changeFarmerSprite` resets this, so repeat `hide` on each sheet that needs it, or set `Hide` on a registered sheet.
