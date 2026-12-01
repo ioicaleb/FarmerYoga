@@ -51,6 +51,9 @@ namespace FarmerYoga
         /// <summary>Per-frame hair rules. Only standard-size poses drawn by the game use them.</summary>
         public IReadOnlyDictionary<int, HairRule>? Hair { get; init; }
 
+        /// <summary>Whether hair is placed for a masculine body, or null to follow the farmer.</summary>
+        public bool? MasculineHair { get; init; }
+
         public bool IsFullPose => Width != SpriteOptions.VanillaWidth || Height != SpriteOptions.VanillaHeight;
         public int[] ClothingDimensions => new[] { PantsWidth, PantsHeight, ShirtWidth, ShirtHeight };
 
@@ -107,6 +110,22 @@ namespace FarmerYoga
                 _ => null
             };
             return picked ?? own ?? neutral;
+        }
+
+        /// <summary>
+        /// Gets how to place hair when the player's choice changed the body, or null to follow the farmer. Packs with
+        /// one body for everyone, and neutral bodies, keep the farmer's own placement.
+        /// </summary>
+        public static bool? PickHairPlacement(BodyChoice choice, bool isFemale, string? male, string? female, string? neutral)
+        {
+            if (PickBody(choice, isFemale, male, female, neutral) == PickBody(BodyChoice.Auto, isFemale, male, female, neutral))
+                return null;
+            return choice switch
+            {
+                BodyChoice.Masculine => true,
+                BodyChoice.Feminine => false,
+                _ => null
+            };
         }
 
         private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
@@ -172,7 +191,7 @@ namespace FarmerYoga
                 }
             }
 
-            sheet = new ResolvedSheet(id, body, data.Shirt, data.Pants, width, height, width, height, shirtWidth, shirtHeight, hidden, true) { Hair = hair };
+            sheet = new ResolvedSheet(id, body, data.Shirt, data.Pants, width, height, width, height, shirtWidth, shirtHeight, hidden, true) { Hair = hair, MasculineHair = PickHairPlacement(choice, isFemale, data.Body, data.BodyFemale, data.BodyNeutral) };
             return true;
         }
 

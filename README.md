@@ -255,7 +255,8 @@ Sheets without marker colors work exactly as they did before 1.3.
 ### Matching skin and hair on HD poses
 
 HD poses replace the game's body and hair, so paint these colors on your **body** sheet to match each
-player's farmer. Hair color adapts, but the hairstyle is whatever you paint.
+player's farmer. Hair color adapts, but the hairstyle is whatever you paint. The dark skin color is the game's skin *outline*
+color, which can be plum or another strong color, so use it for outlines instead of shading.
 
 | Part | Light | Mid | Dark |
 | --- | --- | --- | --- |

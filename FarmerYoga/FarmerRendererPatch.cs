@@ -1,4 +1,6 @@
 using System;
+using System.Reflection;
+using System.Reflection.Emit;
 using HarmonyLib;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -228,6 +230,39 @@ namespace FarmerYoga
                 return false;
             facingDirection = rule.Facing;
             return true;
+        }
+    }
+
+    /// <summary>Places hair for the body being drawn. In this method, the game only checks the farmer's gender to place hair.</summary>
+    [HarmonyPatch(typeof(FarmerRenderer), nameof(FarmerRenderer.drawHairAndAccesories))]
+    public static class FarmerRenderer_HairPlacement_Patch
+    {
+        [HarmonyTranspiler]
+        public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+        {
+            MethodInfo isMale = AccessTools.PropertyGetter(typeof(Farmer), nameof(Farmer.IsMale));
+            MethodInfo replacement = AccessTools.Method(typeof(FarmerRenderer_HairPlacement_Patch), nameof(UsesMasculineHair));
+            int replaced = 0;
+            foreach (CodeInstruction instruction in instructions)
+            {
+                if (instruction.Calls(isMale))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = replacement;
+                    replaced++;
+                }
+                yield return instruction;
+            }
+            if (replaced == 0)
+                ModEntry.Instance?.Monitor.Log("Couldn't find the game's hair placement, so hair may be one pixel off on a body that differs from the farmer's.", LogLevel.Warn);
+            else
+                ModEntry.Instance?.Monitor.Log($"Patched {replaced} hair placement checks.", LogLevel.Trace);
+        }
+
+        public static bool UsesMasculineHair(Farmer who)
+        {
+            ScreenState s = ScreenState.Current;
+            return s.IsActiveFor(who) && s.Sheet!.MasculineHair is bool masculine ? masculine : who.IsMale;
         }
     }
 

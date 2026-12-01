@@ -8,6 +8,9 @@
   pants, so a second color no longer shows up as a stripe in the shading.
 - **`fy_check` no longer warns about HD sheets sized in the event command.** It notes that it can't check their poses.
 - **`fy_check` no longer reports a registered sheet's body image as a second sheet with missing clothing.**
+- **Hair fits the body you choose.** With "Body for custom poses" set to a body unlike your farmer's, hair no longer
+  sits one pixel too high or low.
+- **New API for other mods:** `IsPosing` tells them when a farmer is using a custom sheet.
 
 ## 1.3.0
 

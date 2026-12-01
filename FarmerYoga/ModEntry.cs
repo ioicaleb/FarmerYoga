@@ -23,6 +23,8 @@ namespace FarmerYoga
         private static readonly string[] LegacyOffsetsFiles = { "FY_config/FY_Offsets.json", "Fy_config/FY_Offsets.json" };
         private static readonly int[] DefaultDimensions = { 16, 32, 8, 8 };
 
+        public override object GetApi() => new FarmerYogaApi();
+
         public override void Entry(IModHelper helper)
         {
             Instance = this;
@@ -293,7 +295,10 @@ namespace FarmerYoga
 
                 int[] dimensions = GetClothingDimensions(name);
                 sheet = new ResolvedSheet(name, body, $"Characters/Farmer/shirts_{name}", $"Characters/Farmer/pants_{name}",
-                    SpriteOptions.VanillaWidth, SpriteOptions.VanillaHeight, dimensions[0], dimensions[1], dimensions[2], dimensions[3], HiddenClothing.None, false);
+                    SpriteOptions.VanillaWidth, SpriteOptions.VanillaHeight, dimensions[0], dimensions[1], dimensions[2], dimensions[3], HiddenClothing.None, false)
+                {
+                    MasculineHair = SheetRules.PickHairPlacement(GetBodyChoice(), isFemale, Existing("farmer_"), Existing("farmer_girl_"), Existing("farmer_neutral_"))
+                };
             }
 
             if (options.Width is int width && options.Height is int height)
