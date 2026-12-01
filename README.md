@@ -202,6 +202,8 @@ contains a cell for every pose your event uses.
   setDimensions <suffix> <pants cell width> <pants cell height> <shirt cell width> <shirt cell height>
 ```
 - Width and height are in pixels. All 4 dimensions are required.
+- A shirt cell wider than 8 pixels adds detail, not size. Since 1.3, it's scaled to the width of a normal shirt.
+  In 1.2, it drew at full size and covered too much.
 - Every `SheetID` (your `<suffix>`) must be unique across **every** loaded Free Yoga for Farmers content pack,
   not just your own — if two packs register the same suffix, only one will be used, and the console
   will log a warning telling you which pack won.
