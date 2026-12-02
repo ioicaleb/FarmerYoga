@@ -203,7 +203,7 @@ namespace FarmerYoga
         private int[][] GetAllOffsetPairs(string fileName) =>
             FindLegacySheet(fileName, out _)?.Offsets ?? Array.Empty<int[]>();
 
-        /// <summary>Gets a registered sheet's offsets, with this creator's edits on top.</summary>
+        // Gets a registered sheet's offsets, with this creator's edits on top.
         private Dictionary<int, int[]> GetRegisteredOffsets(string id, SheetData data)
         {
             var offsets = new Dictionary<int, int[]>(data.Offsets ?? new());
@@ -228,7 +228,7 @@ namespace FarmerYoga
             return new[] { 0, 0 };
         }
 
-        /// <summary>Starts from the vanilla tables so every frame the game can request has an offset.</summary>
+        // Starts from the vanilla tables so every frame the game can request has an offset.
         private void ChangeToCustomOffsets(string bodyAsset, int[][] offsetPairs)
         {
             Texture2D body = Helper.GameContent.Load<Texture2D>(bodyAsset);
@@ -251,7 +251,7 @@ namespace FarmerYoga
             FarmerRenderer.featureYOffsetPerFrame = newYOffsets;
         }
 
-        /// <summary>Builds the offsets to use for a sheet. Multiplayer leaves them alone so other farmers aren't affected.</summary>
+        // Builds the offsets to use for a sheet. Multiplayer leaves them alone so other farmers aren't affected.
         private int[][] GetOffsetsToApply(ResolvedSheet sheet, Texture2D body)
         {
             if (Context.IsMultiplayer)
@@ -272,7 +272,7 @@ namespace FarmerYoga
         private BodyChoice GetBodyChoice() =>
             Enum.TryParse(Settings.PoseBody, ignoreCase: true, out BodyChoice choice) ? choice : BodyChoice.Auto;
 
-        /// <summary>Finds a registered sheet by exact ID, then a sheet using the older file naming.</summary>
+        // Finds a registered sheet by exact ID, then a sheet using the older file naming.
         private bool TryBuildSheet(string name, SpriteOptions options, Farmer target, out ResolvedSheet? sheet, out string error)
         {
             bool isFemale = !target.IsMale;
@@ -312,7 +312,7 @@ namespace FarmerYoga
             return true;
         }
 
-        /// <summary>Returns to the normal farmer and holds still, so later commands can't show the wrong art.</summary>
+        // Returns to the normal farmer and holds still, so later commands can't show the wrong art.
         private void FailSwap(Event @event, EventContext context, string error)
         {
             RevertFarmer();
@@ -637,7 +637,7 @@ namespace FarmerYoga
             });
         }
 
-        /// <summary>Reads each pack's offsets without ever writing to a pack's folder.</summary>
+        // Reads each pack's offsets without ever writing to a pack's folder.
         private ModConfig GetConfig()
         {
             ModConfig newConfig = new ModConfig();
@@ -687,7 +687,7 @@ namespace FarmerYoga
             return newConfig;
         }
 
-        /// <summary>Finds the newest offsets file, including the folders used by earlier versions.</summary>
+        // Finds the newest offsets file, including the folders used by earlier versions.
         private static string? FindOffsetsFile(IContentPack pack)
         {
             return LegacyOffsetsFiles
@@ -727,7 +727,7 @@ namespace FarmerYoga
             return result;
         }
 
-        /// <summary>Reads the size from the PNG header, so large sheets don't slow down game launch.</summary>
+        // Reads the size from the PNG header, so large sheets don't slow down game launch.
         private static int GetFrameCount(string pngPath, int[] clothingDimensions)
         {
             Span<byte> header = stackalloc byte[24];

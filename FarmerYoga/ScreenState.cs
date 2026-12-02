@@ -4,14 +4,14 @@ using StardewValley;
 
 namespace FarmerYoga
 {
-    /// <summary>The sprite swap for one split-screen player, so each screen's event only changes its own farmer.</summary>
+    // The sprite swap for one split-screen player, so each screen's event only changes its own farmer.
     public sealed class ScreenState
     {
         private static readonly PerScreen<ScreenState> Screens = new(() => new ScreenState());
 
         public static ScreenState Current => Screens.Value;
 
-        /// <summary>The farmer the event is changing. Usually the local player, or a copy of another player in a shared event.</summary>
+        // The farmer the event is changing. Usually the local player, or a copy of another player in a shared event.
         public Farmer? Target { get; set; }
 
         public string BaseTexture { get; set; } = "";
@@ -19,7 +19,7 @@ namespace FarmerYoga
         public string? ActiveSheetName { get; set; }
         public bool TextureChanged { get; set; }
 
-        /// <summary>Keeps the normal farmer standing still after a sheet fails to load, instead of showing the wrong poses.</summary>
+        // Keeps the normal farmer standing still after a sheet fails to load, instead of showing the wrong poses.
         public bool HoldStandingPose { get; set; }
 
         public ResolvedSheet? Sheet { get; set; }
@@ -43,7 +43,7 @@ namespace FarmerYoga
 
         public bool IsActiveFor(Farmer who) => TextureChanged && Sheet != null && IsTarget(who);
 
-        /// <summary>The clothing hidden by the active sprite swap.</summary>
+        // The clothing hidden by the active sprite swap.
         public HiddenClothing Hidden => Sheet?.Hidden ?? HiddenClothing.None;
     }
 }

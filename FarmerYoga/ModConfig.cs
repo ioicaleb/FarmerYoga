@@ -1,12 +1,12 @@
 namespace FarmerYoga
 {
-    /// <summary>Settings for players.</summary>
+    // Settings for players.
     public sealed class PlayerConfig
     {
-        /// <summary>Whether content packs can hide the farmer's clothing during events.</summary>
+        // Whether content packs can hide the farmer's clothing during events.
         public bool AllowHiddenClothing { get; set; } = true;
 
-        /// <summary>Which body custom poses use: Auto, Masculine, Feminine, or Neutral.</summary>
+        // Which body custom poses use: Auto, Masculine, Feminine, or Neutral.
         public string PoseBody { get; set; } = nameof(BodyChoice.Auto);
     }
 
@@ -26,14 +26,14 @@ namespace FarmerYoga
         public int[] ClothingDimensions {get => _clothingDimensions; set => _clothingDimensions = value ?? new int[] {16, 32, 8, 8};}
     }
 
-    /// <summary>A creator's in-progress edits, stored outside every mod folder.</summary>
+    // A creator's in-progress edits, stored outside every mod folder.
     public sealed class DevOffsets
     {
         public DateTime SavedUtc { get; set; }
         public Dictionary<string, SheetDetails[]> Details { get; set; } = new();
     }
 
-    /// <summary>A creator's in-progress offsets for registered sheets.</summary>
+    // A creator's in-progress offsets for registered sheets.
     public sealed class DevSheetOffsets
     {
         public Dictionary<string, Dictionary<int, int[]>> Sheets { get; set; } = new();

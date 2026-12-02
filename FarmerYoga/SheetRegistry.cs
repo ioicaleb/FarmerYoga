@@ -2,38 +2,38 @@ using System.Globalization;
 
 namespace FarmerYoga
 {
-    /// <summary>A sprite sheet declared by a content pack in Mods/ioicaleb.farmeryoga/Sheets.</summary>
+    // A sprite sheet declared by a content pack in Mods/ioicaleb.farmeryoga/Sheets.
     public sealed class SheetData
     {
-        /// <summary>The masculine body asset. Also used for other farmers if their body is missing.</summary>
+        // The masculine body asset. Also used for other farmers if their body is missing.
         public string? Body { get; set; }
 
-        /// <summary>The feminine body asset. Also used for other farmers if their body is missing.</summary>
+        // The feminine body asset. Also used for other farmers if their body is missing.
         public string? BodyFemale { get; set; }
 
-        /// <summary>An optional neutral body asset, used when the player chooses it.</summary>
+        // An optional neutral body asset, used when the player chooses it.
         public string? BodyNeutral { get; set; }
 
         public string? Shirt { get; set; }
         public string? Pants { get; set; }
 
-        /// <summary>The pose size, like "64x132". Defaults to 16x32.</summary>
+        // The pose size, like "64x132". Defaults to 16x32.
         public string? Size { get; set; }
 
-        /// <summary>The shirt cell size on standard sheets. Defaults to 8x8.</summary>
+        // The shirt cell size on standard sheets. Defaults to 8x8.
         public string? ShirtSize { get; set; }
 
-        /// <summary>Clothing to hide: shirt, pants, both, or none.</summary>
+        // Clothing to hide: shirt, pants, both, or none.
         public string? Hide { get; set; }
 
-        /// <summary>Hair and accessory offsets by frame, for standard-size sheets.</summary>
+        // Hair and accessory offsets by frame, for standard-size sheets.
         public Dictionary<int, int[]>? Offsets { get; set; }
 
-        /// <summary>How hair and accessories draw on each frame: hide, up, down, left, or right.</summary>
+        // How hair and accessories draw on each frame: hide, up, down, left, or right.
         public Dictionary<int, string>? Hair { get; set; }
     }
 
-    /// <summary>Which body a player wants custom poses to use.</summary>
+    // Which body a player wants custom poses to use.
     public enum BodyChoice
     {
         Auto,
@@ -42,22 +42,22 @@ namespace FarmerYoga
         Neutral
     }
 
-    /// <summary>A frame's hair rule: hidden, or drawn as if facing a direction (0 up, 1 right, 2 down, 3 left).</summary>
+    // A frame's hair rule: hidden, or drawn as if facing a direction (0 up, 1 right, 2 down, 3 left).
     public readonly record struct HairRule(bool Hide, int Facing);
 
-    /// <summary>A sheet ready to draw for the current farmer.</summary>
+    // A sheet ready to draw for the current farmer.
     public sealed record ResolvedSheet(string Id, string Body, string? Shirt, string? Pants, int Width, int Height, int PantsWidth, int PantsHeight, int ShirtWidth, int ShirtHeight, HiddenClothing Hidden, bool IsRegistered)
     {
-        /// <summary>Per-frame hair rules. Only standard-size poses drawn by the game use them.</summary>
+        // Per-frame hair rules. Only standard-size poses drawn by the game use them.
         public IReadOnlyDictionary<int, HairRule>? Hair { get; init; }
 
-        /// <summary>Whether hair is placed for a masculine body, or null to follow the farmer.</summary>
+        // Whether hair is placed for a masculine body, or null to follow the farmer.
         public bool? MasculineHair { get; init; }
 
         public bool IsFullPose => Width != SpriteOptions.VanillaWidth || Height != SpriteOptions.VanillaHeight;
         public int[] ClothingDimensions => new[] { PantsWidth, PantsHeight, ShirtWidth, ShirtHeight };
 
-        /// <summary>Applies a size from an event command. HD clothing always matches the body's cell size.</summary>
+        // Applies a size from an event command. HD clothing always matches the body's cell size.
         public ResolvedSheet WithPoseSize(int width, int height)
         {
             bool isFullPose = width != SpriteOptions.VanillaWidth || height != SpriteOptions.VanillaHeight;
@@ -73,10 +73,10 @@ namespace FarmerYoga
         }
     }
 
-    /// <summary>The pixel size of a loaded image.</summary>
+    // The pixel size of a loaded image.
     public readonly record struct ImageSize(int Width, int Height);
 
-    /// <summary>What fy_check found for one sheet.</summary>
+    // What fy_check found for one sheet.
     public sealed record SheetCheckInput(string Id, ResolvedSheet Sheet, ImageSize? Male, ImageSize? Female, ImageSize? Shirt, ImageSize? Pants)
     {
         public ImageSize? Neutral { get; init; }
@@ -97,7 +97,7 @@ namespace FarmerYoga
                 && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out height) && height > 0;
         }
 
-        /// <summary>Picks the body for a farmer. A missing body falls back to the farmer's own, then any body provided.</summary>
+        // Picks the body for a farmer. A missing body falls back to the farmer's own, then any body provided.
         public static string? PickBody(BodyChoice choice, bool isFemale, string? male, string? female, string? neutral)
         {
             (male, female, neutral) = (Blank(male), Blank(female), Blank(neutral));
@@ -112,10 +112,8 @@ namespace FarmerYoga
             return picked ?? own ?? neutral;
         }
 
-        /// <summary>
-        /// Gets how to place hair when the player's choice changed the body, or null to follow the farmer. Packs with
-        /// one body for everyone, and neutral bodies, keep the farmer's own placement.
-        /// </summary>
+        // Gets how to place hair when the player's choice changed the body, or null to follow the farmer. Packs with
+        // one body for everyone, and neutral bodies, keep the farmer's own placement.
         public static bool? PickHairPlacement(BodyChoice choice, bool isFemale, string? male, string? female, string? neutral)
         {
             if (PickBody(choice, isFemale, male, female, neutral) == PickBody(BodyChoice.Auto, isFemale, male, female, neutral))
@@ -144,7 +142,7 @@ namespace FarmerYoga
             return rule.Hide || rule.Facing >= 0;
         }
 
-        /// <summary>Builds a sheet for this farmer, using another body if theirs isn't provided.</summary>
+        // Builds a sheet for this farmer, using another body if theirs isn't provided.
         public static bool TryResolve(string id, SheetData data, bool isFemale, out ResolvedSheet? sheet, out string error, BodyChoice choice = BodyChoice.Auto)
         {
             sheet = null;
@@ -202,7 +200,7 @@ namespace FarmerYoga
             return image.Width / width * (image.Height / height);
         }
 
-        /// <summary>Returns the problems in a sheet. Errors affect players, and warnings are worth reviewing.</summary>
+        // Returns the problems in a sheet. Errors affect players, and warnings are worth reviewing.
         public static (List<string> Errors, List<string> Warnings, List<string> Notes) Check(SheetCheckInput input)
         {
             var errors = new List<string>();

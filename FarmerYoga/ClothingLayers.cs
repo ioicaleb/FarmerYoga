@@ -4,13 +4,13 @@ using StardewValley;
 
 namespace FarmerYoga
 {
-    /// <summary>Builds and caches recolored clothing poses for the current event.</summary>
+    // Builds and caches recolored clothing poses for the current event.
     public static class ClothingLayers
     {
-        /// <summary>While true, clothing patches report the player's real gear.</summary>
+        // While true, clothing patches report the player's real gear.
         public static bool ReadingRealClothes { get; private set; }
 
-        /// <summary>Gets a recolored pose, or null if this cell has no marker colors.</summary>
+        // Gets a recolored pose, or null if this cell has no marker colors.
         public static Texture2D? GetRecolored(Texture2D sheet, string asset, Rectangle cell, int frame, HiddenClothing hidden, Farmer who, HiddenClothing layer = HiddenClothing.None, bool bodyMarkers = false)
         {
             ScreenState s = ScreenState.Current;
@@ -32,7 +32,7 @@ namespace FarmerYoga
             return result;
         }
 
-        /// <summary>Releases cached poses. Call only outside drawing.</summary>
+        // Releases cached poses. Call only outside drawing.
         public static void Clear()
         {
             ScreenState s = ScreenState.Current;
@@ -73,7 +73,7 @@ namespace FarmerYoga
             return ClothingMarkers.ExtractTones(combined, tint);
         }
 
-        /// <summary>Reads the same three sleeve pixels the game uses to color the farmer's arms.</summary>
+        // Reads the same three sleeve pixels the game uses to color the farmer's arms.
         private static Color[] GetSleeveTones(Farmer who)
         {
             who.GetDisplayShirt(out Texture2D texture, out int index);

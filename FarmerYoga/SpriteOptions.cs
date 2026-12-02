@@ -2,7 +2,7 @@ using Microsoft.Xna.Framework;
 
 namespace FarmerYoga
 {
-    /// <summary>The optional settings on a changeFarmerSprite command.</summary>
+    // The optional settings on a changeFarmerSprite command.
     public sealed class SpriteOptions
     {
         public const int VanillaWidth = 16;
@@ -12,10 +12,10 @@ namespace FarmerYoga
         public int? Width { get; private set; }
         public int? Height { get; private set; }
 
-        /// <summary>The clothing to hide, or null to use the sheet's own setting.</summary>
+        // The clothing to hide, or null to use the sheet's own setting.
         public HiddenClothing? Hidden { get; private set; }
 
-        /// <summary>Parses: changeFarmerSprite &lt;sheet&gt; [&lt;width&gt; &lt;height&gt;] [hide shirt|pants|both|none].</summary>
+        // Parses: changeFarmerSprite [sheet] [width height] [hide shirt|pants|both|none].
         public static bool TryParse(string[] args, out SpriteOptions options, out string error)
         {
             options = new SpriteOptions();
@@ -53,10 +53,8 @@ namespace FarmerYoga
             return true;
         }
 
-        /// <summary>
-        /// Converts a vanilla draw origin to an HD cell. Art scales with its width and stays
-        /// anchored at the feet, so any extra height extends above the farmer's head.
-        /// </summary>
+        // Converts a vanilla draw origin to an HD cell. Art scales with its width and stays
+        // anchored at the feet, so any extra height extends above the farmer's head.
         public static Vector2 GetFullPoseOrigin(Vector2 origin, int width, int height)
         {
             float pixelsPerVanillaPixel = width / (float)VanillaWidth;
@@ -64,7 +62,7 @@ namespace FarmerYoga
             return new Vector2(origin.X * pixelsPerVanillaPixel, origin.Y * pixelsPerVanillaPixel + extraHeight);
         }
 
-        /// <summary>Gets a frame's cell. With wrapping off, frames past the sheet return null.</summary>
+        // Gets a frame's cell. With wrapping off, frames past the sheet return null.
         public static Rectangle? GetCell(int sheetWidth, int sheetHeight, int cellWidth, int cellHeight, int frame, bool wrap = true)
         {
             int columns = sheetWidth / cellWidth;
@@ -77,11 +75,11 @@ namespace FarmerYoga
             return new Rectangle(index % columns * cellWidth, index / columns * cellHeight, cellWidth, cellHeight);
         }
 
-        /// <summary>Gets where the game reads a standard-size body pose.</summary>
+        // Gets where the game reads a standard-size body pose.
         public static Rectangle GetStandardCell(int frame) =>
             new(frame % VanillaColumns * VanillaWidth, frame / VanillaColumns * VanillaHeight, VanillaWidth, VanillaHeight);
 
-        /// <summary>Gets whether a standard-size pose exists on a body sheet.</summary>
+        // Gets whether a standard-size pose exists on a body sheet.
         public static bool IsStandardFrameValid(int sheetWidth, int sheetHeight, int frame)
         {
             if (frame < 0)

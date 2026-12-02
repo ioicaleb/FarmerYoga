@@ -69,7 +69,7 @@ namespace FarmerYoga
                 : SpriteOptions.IsStandardFrameValid(s.BodyWidth, s.BodyHeight, frame);
         }
 
-        /// <summary>Protects players from invalid frames, and skips the game's drawing for poses drawn here.</summary>
+        // Protects players from invalid frames, and skips the game's drawing for poses drawn here.
         [HarmonyPrefix]
         public static bool Prefix(ref FarmerSprite.AnimationFrame animationFrame, ref int currentFrame, ref Rectangle sourceRect, int facingDirection, Farmer who)
         {
@@ -197,7 +197,7 @@ namespace FarmerYoga
             }
         }
 
-        /// <summary>Draws marker art in the player's colors, or plain art with its original tint.</summary>
+        // Draws marker art in the player's colors, or plain art with its original tint.
         private static void DrawClothing(ScreenState s, SpriteBatch b, Texture2D sheet, string asset, Rectangle cell, int frame, HiddenClothing layer, Vector2 position, Vector2 origin, float drawScale, SpriteEffects effects, float depth, Color plainColor, Color markerColor, float rotation, Farmer who)
         {
             Texture2D? recolored = ClothingLayers.GetRecolored(sheet, asset, cell, frame, s.Hidden, who, layer);
@@ -216,7 +216,7 @@ namespace FarmerYoga
         }
     }
 
-    /// <summary>Applies a registered sheet's per-frame hair rules, which also cover accessories.</summary>
+    // Applies a registered sheet's per-frame hair rules, which also cover accessories.
     [HarmonyPatch(typeof(FarmerRenderer), nameof(FarmerRenderer.drawHairAndAccesories))]
     public static class FarmerRenderer_Hair_Patch
     {
@@ -233,7 +233,7 @@ namespace FarmerYoga
         }
     }
 
-    /// <summary>Places hair for the body being drawn. In this method, the game only checks the farmer's gender to place hair.</summary>
+    // Places hair for the body being drawn. In this method, the game only checks the farmer's gender to place hair.
     [HarmonyPatch(typeof(FarmerRenderer), nameof(FarmerRenderer.drawHairAndAccesories))]
     public static class FarmerRenderer_HairPlacement_Patch
     {
@@ -266,7 +266,7 @@ namespace FarmerYoga
         }
     }
 
-    /// <summary>Hides the equipped pants during a custom sprite without unequipping them.</summary>
+    // Hides the equipped pants during a custom sprite without unequipping them.
     [HarmonyPatch(typeof(Farmer), nameof(Farmer.GetDisplayPants))]
     public static class Farmer_HidePants_Patch
     {
@@ -288,7 +288,7 @@ namespace FarmerYoga
         }
     }
 
-    /// <summary>Makes arms use skin colors when the shirt is hidden, without changing the equipped shirt.</summary>
+    // Makes arms use skin colors when the shirt is hidden, without changing the equipped shirt.
     [HarmonyPatch(typeof(Farmer), nameof(Farmer.ShirtHasSleeves))]
     public static class Farmer_HideSleeves_Patch
     {

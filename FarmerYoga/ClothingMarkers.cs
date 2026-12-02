@@ -2,7 +2,7 @@ using Microsoft.Xna.Framework;
 
 namespace FarmerYoga
 {
-    /// <summary>Clothing a sprite swap should leave undrawn.</summary>
+    // Clothing a sprite swap should leave undrawn.
     [Flags]
     public enum HiddenClothing
     {
@@ -11,10 +11,10 @@ namespace FarmerYoga
         Pants = 2
     }
 
-    /// <summary>The player's clothing colors. Each array is ordered light, mid, dark.</summary>
+    // The player's clothing colors. Each array is ordered light, mid, dark.
     public sealed record ClothingPalette(Color[] Shirt, Color[] Sleeve, Color[] Pants, Color[] Skin, Color[] Hair);
 
-    /// <summary>Replaces reserved marker colors in clothing art with the player's real clothing colors.</summary>
+    // Replaces reserved marker colors in clothing art with the player's real clothing colors.
     public static class ClothingMarkers
     {
         private const int Tolerance = 2;
@@ -40,11 +40,9 @@ namespace FarmerYoga
             (new Color(153, 77, 0), HairGroup, 2)
         };
 
-        /// <summary>
-        /// Recolors marker pixels in place. Returns whether the art contained any markers.
-        /// Body art uses only skin and hair markers, and clothing art uses only clothing markers.
-        /// Hiding a garment hides its whole sheet, including plain details like buttons, but keeps the other garment's markers.
-        /// </summary>
+        // Recolors marker pixels in place. Returns whether the art contained any markers.
+        // Body art uses only skin and hair markers, and clothing art uses only clothing markers.
+        // Hiding a garment hides its whole sheet, including plain details like buttons, but keeps the other garment's markers.
         public static bool Apply(Color[] pixels, ClothingPalette palette, HiddenClothing hidden, HiddenClothing layer, bool bodyMarkers = false)
         {
             bool found = false;
@@ -78,7 +76,7 @@ namespace FarmerYoga
             return found;
         }
 
-        /// <summary>Picks three shades of a garment's main color, ordered light to dark.</summary>
+        // Picks three shades of a garment's main color, ordered light to dark.
         public static Color[] ExtractTones(IEnumerable<Color> pixels, Color fallback)
         {
             List<Color> opaque = pixels.Where(p => p.A == 255).ToList();
@@ -145,7 +143,7 @@ namespace FarmerYoga
             return Math.Min(difference, 360 - difference) < 35;
         }
 
-        /// <summary>Gets a color's hue in degrees, or null for black, white, and grays.</summary>
+        // Gets a color's hue in degrees, or null for black, white, and grays.
         private static float? GetHue(Color color)
         {
             float max = Math.Max(color.R, Math.Max(color.G, color.B));
